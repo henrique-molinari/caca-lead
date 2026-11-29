@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "build": "npm run typecheck && npm run build --workspaces --if-present",
-    "typecheck": "tsc -p packages/shared && tsc -p apps/server",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/web",
     "lint": "eslint .",
     "test": "vitest run",
     "start": "tsx apps/server/src/main.ts",
