@@ -1,4 +1,4 @@
-# PR-002 feat(fundacao): monorepo, contrato compartilhado, servidor seguro e cliente anti-SSRF
+﻿# PR-002 feat(fundacao): monorepo, contrato compartilhado, servidor seguro e cliente anti-SSRF
 
 ## 1. Branch e base
 - Branch: feat/fundacao
@@ -16,7 +16,7 @@ Fase 1: fundação do projeto. Workspaces npm, TypeScript estrito, contrato comp
 ## 4. Como testar
 ```
 npm ci --ignore-scripts
-npm run typecheck && npm run lint && npm test      # os testes de SSRF exigem `openssl` no PATH
+npm run typecheck && npm run lint && npm test
 semgrep scan --config p/default --config .semgrep/ --error --metrics=off
 gitleaks git --redact
 ```
@@ -52,13 +52,17 @@ Teste manual: `npm start` sem variáveis (deve sair com código 1 citando os nom
 - `Secure` do cookie só é aplicado quando a requisição chega por HTTPS; o servidor local fala HTTP em 127.0.0.1, então o cookie sai sem `Secure` (coberto por teste da função de opções).
 - `asFetch()` (para o SDK da Anthropic) lê a resposta inteira antes de devolvê-la: sem streaming. A integração com o SDK real não foi exercitada (sem chamada à API nesta fase): NÃO VERIFICADO. Passo: na fase 2, instanciar `new Anthropic({ fetch: client.asFetch() })` e fazer uma chamada real.
 - `robots.txt`: 401/403 tratados como "não permitido" (mais conservador que o RFC 9309); `Crawl-delay` ignorado.
-- Os testes de SSRF precisam do `openssl` no PATH (no Windows, o do Git for Windows); a CI no Ubuntu já o tem. TLS real contra hosts públicos: NÃO VERIFICADO (só servidor local de teste).
+- TLS real contra hosts públicos: NÃO VERIFICADO (só servidor local de teste com certificado sintético gerado em memória).
 - Retenção apaga por `created_at` da busca; rotina horária cobre só o processo em execução.
 - Se `apps/web/dist` existir, é servido sem sessão (só arquivos estáticos públicos); a CSP exige o front sem scripts/estilos inline.
-- Observação de ambiente: em Git Bash, `vitest` falhou ("failed to find the current suite") neste caminho com acento; os testes foram executados no PowerShell com o mesmo comando. NÃO investigado.
+- Ambiente: o vitest falha no Git Bash quando o cwd tem a letra do drive em minúscula (`c:`); causa confirmada, documentada no README.
 
 ## 9. Parecer do revisor
-(pendente)
+REPROVADO v1. Achados e correções (commits separados):
+- S-01 CRÍTICA (security.ts): negar-por-padrão usava a URL crua; `/%61pi/...` passava sem sessão. Corrigido (8e7fbc5): decisão pela rota casada (`routeOptions.url`) OU caminho decodificado (até 3x), com barras invertidas trocadas, `//` colapsado, `.`/`..` resolvidos e minúsculas; falha de decodificação = negar; rotas públicas só via `config.public` e URL crua idêntica; Cache-Control no-store pela mesma regra. Host/Origin usam cabeçalhos e o rate limit usa IP (sem dependência da URL crua). 16 testes novos (prefixos %61pi, ap%69, %2561pi, //api, /./api, /api/../api, /API, %2e, etc. em GET/POST/DELETE/SSE/export, com e sem web dist).
+- S-02 MÉDIA: testes provam que `dial` recebe só o IP validado (porta 443) e DNS rebinding (público depois privado) (ca51bea).
+- S-03 BAIXA: certificado de teste gerado em memória com node:crypto, sem openssl (79fcf01).
+Nova revisão: (pendente)
 
 ## 10. Status
-Rascunho
+Em revisão (v2)
