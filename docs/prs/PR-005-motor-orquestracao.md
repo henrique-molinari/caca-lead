@@ -59,6 +59,7 @@ npm run smoke -- https://github.com/dono/repo   # SOMENTE o dono, com .env real
 - O2 BAIXA: o prazo em minutos aborta a busca (AbortSignal) mesmo com chamadas em voo; nova chamada ao modelo é recusada quando tokens usados mais o `max_tokens` reservado das chamadas em voo já alcançam o teto; texto do §8 corrigido.
 - O3 BAIXA: `signal` da busca repassado ao SDK (`messages.create(..., { signal })`); `start` só aceita nova busca depois que a anterior terminou de fato (409 enquanto encerra). Testes de sinal repassado, 409 durante o encerramento e prazo com fonte travada.
 - T1 BAIXA: teste de desempenho de verify com limite folgado (5 s) e prova de crescimento linear (4x o tamanho em menos de 10x o tempo), estável sob carga.
+- O1 residual MÉDIA: a ferramenta `web_search` é recriada a cada turno de `pause_turn` com `max_uses = orçamento - usados`, contando as buscas pelos blocos `server_tool_use`/`web_search_tool_result` realmente retornados (ou pelo contador de uso, o maior); com restante 0 não há nova chamada. Teste do PoC: limite 3, turno 1 usa 1, turno 2 recebe `max_uses` 2 (total 3, nunca 4).
 
 ## 10. Status
 Rascunho

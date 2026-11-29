@@ -193,7 +193,7 @@ describe('web_search', () => {
         ? { content: [{ type: 'server_tool_use', id: 's', name: 'web_search', input: { query: 'q' } }], stop_reason: 'pause_turn' }
         : { content: [searchResult([]), { type: 'text', text: '{"candidates":[]}' }], stop_reason: 'end_turn' },
     );
-    const got = await new AnthropicLlmClient({ messages: api, model: 'm' }).searchWeb({ query: 'q', maxUses: 1 });
+    const got = await new AnthropicLlmClient({ messages: api, model: 'm' }).searchWeb({ query: 'q', maxUses: 3 });
     expect(got).toEqual([]);
     expect(calls).toHaveLength(2);
     expect(calls[1]?.messages.at(-1)?.role).toBe('assistant');
@@ -258,6 +258,44 @@ describe('teto rígido de buscas web, tokens em voo e sinal de cancelamento', ()
     await expect(llm.searchWeb({ query: 'q', maxUses: 2 })).rejects.toBeInstanceOf(LlmError); // sem JSON final
     expect(calls).toBe(1);
     expect(llm.usage().webSearches).toBe(2);
+  });
+
+  it('pause_turn: cada turno recria a ferramenta com max_uses = orçamento - usados (limite 3: 1 + 2, nunca 4)', async () => {
+    const seen: number[] = [];
+    const searchBlocks = (n: number) =>
+      Array.from({ length: n }, (_, i) => [
+        { type: 'server_tool_use', id: `s${i}`, name: 'web_search', input: { query: 'q' } },
+        { type: 'web_search_tool_result', tool_use_id: `s${i}`, content: [] },
+      ]).flat();
+    const api: MessagesApi = {
+      create: (p) => {
+        const max = (p.tools as { max_uses: number }[])[0]!.max_uses;
+        seen.push(max);
+        // turno 1 usa só 1 busca e pausa; turno 2 usa tudo que for permitido e conclui
+        return Promise.resolve(
+          seen.length === 1
+            ? { content: searchBlocks(1), stop_reason: 'pause_turn' }
+            : { content: [...searchBlocks(max), { type: 'text', text: '{"candidates":[]}' }], stop_reason: 'end_turn' },
+        );
+      },
+    };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxWebSearches: 3 } });
+    await llm.searchWeb({ query: 'q', maxUses: 3 });
+    expect(seen).toEqual([3, 2]);
+    expect(1 + (seen[1] ?? 0)).toBeLessThanOrEqual(3);
+  });
+
+  it('pause_turn: com orçamento zerado no meio do turno, não faz nova chamada', async () => {
+    let calls = 0;
+    const api: MessagesApi = {
+      create: () => {
+        calls++;
+        return Promise.resolve({ content: [{ type: 'server_tool_use', id: 's', name: 'web_search', input: {} }, { type: 'web_search_tool_result', tool_use_id: 's', content: [] }], stop_reason: 'pause_turn' });
+      },
+    };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxWebSearches: 10 } });
+    await expect(llm.searchWeb({ query: 'q', maxUses: 1 })).rejects.toBeInstanceOf(LlmError);
+    expect(calls).toBe(1);
   });
 
   it('chamadas em voo contam pelo max_tokens: a segunda simultânea é recusada quando o teto já estaria estourado', async () => {

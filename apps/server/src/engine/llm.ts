@@ -330,21 +330,36 @@ export class AnthropicLlmClient implements LlmClient {
       'Use a ferramenta web_search para achar posts ou páginas PÚBLICAS em que alguém declara a necessidade descrita na consulta. Devolva candidatos com o nome/usuário do autor como aparece na página, a URL exata da página e um trecho COPIADO literalmente. Se não houver, devolva lista vazia. Esquema: {"candidates":[{"username","postUrl","evidenceQuote","publishedAt"?}]}',
       d,
     );
-    const tools = [
+    // a ferramenta é recriada a cada turno com o que ainda resta do orçamento
+    const toolsFor = (remaining: number): MessageParams['tools'] => [
       {
         type: 'web_search_20260318',
         name: 'web_search',
-        max_uses: allowed,
+        max_uses: remaining,
         allowed_callers: ['direct'],
         blocked_domains: WEB_BLOCKED_DOMAINS,
       },
     ];
+    let used = 0;
     const messages: MessageParams['messages'] = [{ role: 'user', content: wrapUntrusted('consulta', query, d) }];
     const resultUrls = new Set<string>();
     let finalText = '';
     for (let turn = 0; turn < 4; turn++) {
-      const r = await this.#call({ model: this.#model, max_tokens: this.#out.web, system, messages, tools });
-      const usedNow = countUsed(r.usage?.server_tool_use?.web_search_requests ?? 0);
+      const remaining = allowed - used;
+      if (remaining <= 0) break;
+      const r = await this.#call({ model: this.#model, max_tokens: this.#out.web, system, messages, tools: toolsFor(remaining) });
+      // buscas efetivamente feitas neste turno: blocos retornados ou contador de uso, o que for maior
+      const blocks = r.content.filter((b) => {
+        const t = (b as { type?: unknown; name?: unknown }).type;
+        return t === 'web_search_tool_result' || (t === 'server_tool_use' && (b as { name?: unknown }).name === 'web_search');
+      });
+      const results = blocks.filter((b) => (b as { type?: unknown }).type === 'web_search_tool_result').length;
+      const calls = blocks.length - results;
+      const fromUsage = r.usage?.server_tool_use?.web_search_requests ?? 0;
+      const thisTurn = Math.max(results, calls, fromUsage);
+      used += thisTurn;
+      countUsed(thisTurn);
+      const usedNow = used;
       for (const b of r.content) {
         const o = b as { type?: unknown; content?: unknown };
         if (o.type !== 'web_search_tool_result') continue;
