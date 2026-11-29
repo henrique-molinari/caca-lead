@@ -1,0 +1,44 @@
+# --- segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials.json
+service-account*.json
+# --- agente de IA (config local pode conter senha)
+.claude/settings.local.json
+# --- infraestrutura
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+!example.tfvars
+# --- dados e despejos
+*.dump
+*.sql.gz
+*.sqlite
+*.db
+# --- gerados
+node_modules/
+dist/
+coverage/
+*.log
+__pycache__/
+.venv/
+# --- projeto
+data/
+*.sqlite-wal
+*.sqlite-shm
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
