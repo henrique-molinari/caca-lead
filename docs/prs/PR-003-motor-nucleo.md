@@ -26,7 +26,7 @@ gitleaks git --redact ; osv-scanner scan source -r . ; npm audit
 
 ## 5. Comandos executados e saída resumida real
 - `npm run typecheck`: sem erros. `npm run lint`: sem erros.
-- `npm test`: 14 arquivos, 407 testes passando (após as correções da v2).
+- `npm test`: 14 arquivos, 432 testes passando (após as correções da v3).
 - Semgrep (p/default + .semgrep, `--error --metrics=off`, arquivos versionados): 0 achados (74 alvos). Gitleaks: no leaks found (24 commits). OSV-Scanner: No issues found. `npm audit`: 0 vulnerabilidades.
 
 ## 6. Checklist de aceite (guia, seção 4.1)
@@ -67,7 +67,10 @@ gitleaks git --redact ; osv-scanner scan source -r . ; npm audit
 - S2 MÉDIA (text): também ocultos: classes hidden, sr-only, visually-hidden, d-none, invisible, screen-reader-text, offscreen e similares; `<details>` fechado (exceto summary); offsets/text-indent muito negativos, font-size:0, opacity:0, clip; regras de `<style>` por classe, id, tag ou tag.classe são aplicadas; regra de ocultação complexa ou em @media descarta a página inteira.
 - N1 MÉDIA (verify): índice de texto por nó calculado uma vez; páginas com mais de 64 níveis ou 50 mil nós são descartadas; teste de ~1 MB processa em menos de 1 s.
 - T1: contato de pessoa física nunca devolve endereço (só quando o lead é a organização).
-v3: (pendente de nova revisão)
+**v3: REPROVADO** (S1 residual ALTA). Correções:
+- S1: autoria de documento (meta/JSON-LD) só vale com contêiner único e inequívoco: exatamente um `<article>` (sem aninhado) ou, sem `<article>`, um único `[itemprop=articleBody]`/`<main>`; sem `<cite>` nem itemtype Comment/UserComments/Answer/Review/Question no documento; trecho fora de `b`/`strong`/`cite`/`footer`/`time`, `itemprop` name/author e invólucros anônimos (`div`/`li`/`blockquote`/`span` sem class/id/itemprop). Com ambiguidade (vários article, ol/li repetidos, comentário sem classe), só vale marcador de autoria do PRÓPRIO contêiner do trecho.
+- S2: ocultos também class collapse, sr-only inline (largura/altura <= 1px + overflow hidden), `transform: scale(0)`, cor igual ao fundo declarado e branco sem fundo declarado. CSS externo documentado como risco aceito em `docs/FONTES.md`.
+v4: (pendente de nova revisão)
 
 ## 10. Status
 Rascunho
