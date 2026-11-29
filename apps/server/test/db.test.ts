@@ -44,7 +44,7 @@ describe('migração e sessões', () => {
   it('migração é idempotente', () => {
     const db = openDb(join(dir, 't.sqlite'));
     const again = openDb(join(dir, 't.sqlite'));
-    expect(again.prepare('PRAGMA user_version').get()?.user_version).toBe(1);
+    expect(again.prepare('PRAGMA user_version').get()?.user_version).toBe(2);
     again.close();
     db.close();
   });
