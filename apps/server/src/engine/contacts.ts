@@ -28,6 +28,13 @@ export interface ContactInput {
   siteLinks: readonly SiteLink[];
   /** Localização declarada publicamente no perfil. */
   declaredLocation?: string | undefined;
+  /**
+   * Domínio da organização do lead CONFIRMADO POR CÓDIGO pelo chamador. Links de origem 'post'
+   * só valem se o host for este domínio (ou subdomínio); sem isso, link de post nunca é site do lead.
+   */
+  confirmedOrgDomain?: string | undefined;
+  /** Identidade do lead, para aceitar nós schema.org Person que sejam ele mesmo. */
+  leadIdentity?: { names: readonly string[]; profileUrls?: readonly string[] } | undefined;
 }
 
 export interface ContactResult {
@@ -192,6 +199,10 @@ export async function extractContacts(input: ContactInput, deps: { http: HttpCli
     if (u.protocol !== 'https:' || u.username || u.password) continue;
     const host = hostOf(link.url);
     if (!host || isBlockedHost(host)) continue;
+    if (link.origin === 'post') {
+      const d = input.confirmedOrgDomain?.toLowerCase().replace(/^www\./, '');
+      if (!d || !(host === d || host.endsWith(`.${d}`))) continue;
+    }
     sites.add(u.origin + (u.pathname === '' ? '/' : u.pathname) + u.search);
   }
 
