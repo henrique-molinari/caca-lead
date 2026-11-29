@@ -1,0 +1,47 @@
+import type { FastifyInstance } from 'fastify';
+import { LoginRequestSchema } from '@caca-lead/shared';
+import { LoginLimiter, SESSION_COOKIE, SESSION_TTL_MS, passwordMatches, sessionCookieOptions } from '../auth.js';
+import type { Config } from '../config.js';
+import type { Store } from '../db.js';
+import { HttpError } from '../errors.js';
+
+interface Deps {
+  config: Config;
+  store: Store;
+  now: () => number;
+  loginDelayMs: number;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs }: Deps): void {
+  const limiter = new LoginLimiter(5, 15 * 60_000, now);
+
+  app.get('/api/health', async () => ({ ok: true }));
+
+  app.post('/api/login', async (request, reply) => {
+    const { password } = LoginRequestSchema.parse(request.body);
+    const ip = request.ip;
+    if (limiter.isBlocked(ip)) {
+      throw new HttpError(429, 'too_many_attempts', 'Muitas tentativas. Tente novamente mais tarde.');
+    }
+    if (!passwordMatches(password, config.appPassword)) {
+      limiter.fail(ip);
+      await sleep(loginDelayMs);
+      throw new HttpError(401, 'invalid_credentials', 'Credenciais inválidas.');
+    }
+    limiter.reset(ip);
+    const id = store.createSession(SESSION_TTL_MS);
+    reply.setCookie(SESSION_COOKIE, id, sessionCookieOptions(request.protocol === 'https'));
+    return { ok: true };
+  });
+
+  app.post('/api/logout', async (request, reply) => {
+    const id = request.cookies[SESSION_COOKIE];
+    if (typeof id === 'string') store.destroySession(id);
+    reply.clearCookie(SESSION_COOKIE, sessionCookieOptions(request.protocol === 'https'));
+    return { ok: true };
+  });
+
+  app.get('/api/session', async () => ({ ok: true }));
+}

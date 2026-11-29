@@ -11,12 +11,12 @@
     "packages/shared"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run typecheck && npm run build --workspaces --if-present",
     "typecheck": "tsc -p packages/shared && tsc -p apps/server",
     "lint": "eslint .",
     "test": "vitest run",
-    "start": "npm run start -w @caca-lead/server",
-    "dev": "npm run dev -w @caca-lead/server",
+    "start": "tsx apps/server/src/main.ts",
+    "dev": "tsx watch apps/server/src/main.ts",
     "smoke": "tsx apps/server/src/scripts/smoke.ts",
     "demo": "tsx apps/server/src/scripts/demo.ts"
   },

@@ -1,0 +1,115 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Store, openDb } from '../src/db.js';
+
+let dir: string;
+let store: Store;
+let now = 1_700_000_000_000;
+const DAY = 86_400_000;
+
+const col = (sql: string): string[] => store.db.prepare(sql).all().map((r) => String(Object.values(r)[0]));
+const tableNames = (): string[] => col("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+const rawSessionIds = (): string[] => col('SELECT id_hash FROM sessions');
+const suppressionHashes = (): string[] => col('SELECT hash FROM suppression');
+const searchIds = (): string[] => col('SELECT id FROM searches');
+const leadIds = (): string[] => col('SELECT id FROM leads');
+const insertSearch = (id: string, createdAt: number): void => {
+  store.db
+    .prepare("INSERT INTO searches (id, source_url, status, created_at, updated_at) VALUES (?, 'https://exemplo.test/', 'completed', ?, ?)")
+    .run(id, createdAt, createdAt);
+};
+const insertLead = (searchId: string, id: string): void => {
+  store.db
+    .prepare('INSERT INTO leads (id, search_id, position, score, data_json, created_at) VALUES (?, ?, 0, 50, ?, ?)')
+    .run(id, searchId, '{}', now);
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'cl-db-'));
+  now = 1_700_000_000_000;
+  store = new Store(openDb(join(dir, 't.sqlite')), 'segredo-de-teste-com-mais-de-32-chars!!', () => now);
+});
+afterEach(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('migração e sessões', () => {
+  it('cria as tabelas esperadas', () => {
+    expect(tableNames()).toEqual(['leads', 'searches', 'sessions', 'suppression']);
+  });
+
+  it('migração é idempotente', () => {
+    const db = openDb(join(dir, 't.sqlite'));
+    const again = openDb(join(dir, 't.sqlite'));
+    expect(again.prepare('PRAGMA user_version').get()?.user_version).toBe(1);
+    again.close();
+    db.close();
+  });
+
+  it('sessão guarda só o hash do id e expira', () => {
+    const id = store.createSession(8 * 3600_000);
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(rawSessionIds()).not.toContain(id);
+    expect(store.hasValidSession(id)).toBe(true);
+    now += 8 * 3600_000 + 1;
+    expect(store.hasValidSession(id)).toBe(false);
+    expect(rawSessionIds()).toHaveLength(0);
+  });
+
+  it('destroySession invalida', () => {
+    const id = store.createSession(1000);
+    store.destroySession(id);
+    expect(store.hasValidSession(id)).toBe(false);
+  });
+
+  it('id de sessão com formato inválido nunca é válido (e não toca o SQL)', () => {
+    expect(store.hasValidSession("' OR 1=1 --")).toBe(false);
+    expect(store.hasValidSession('')).toBe(false);
+  });
+});
+
+describe('supressão', () => {
+  it('guarda somente HMAC do identificador normalizado', () => {
+    store.suppress('  @Fulano.Teste ');
+    expect(store.isSuppressed('fulano.teste')).toBe(true);
+    expect(store.isSuppressed('@FULANO.TESTE')).toBe(true);
+    expect(store.isSuppressed('outro')).toBe(false);
+    const hashes = suppressionHashes();
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashes[0]).not.toContain('fulano');
+  });
+
+  it('é idempotente e o hash depende do segredo', () => {
+    store.suppress('a');
+    store.suppress('a');
+    expect(suppressionHashes()).toHaveLength(1);
+    const other = new Store(openDb(join(dir, 'o.sqlite')), 'outro-segredo-de-teste-com-32-chars!!!!', () => now);
+    other.suppress('a');
+    expect(other.db.prepare('SELECT hash FROM suppression').all().map((r) => String(r.hash))[0]).not.toBe(suppressionHashes()[0]);
+    other.close();
+  });
+});
+
+describe('retenção', () => {
+  it('apaga buscas e leads mais antigos que RETENTION_DAYS (leads em cascata)', () => {
+    insertSearch('antiga', now - 31 * DAY);
+    insertSearch('recente', now - 5 * DAY);
+    insertLead('antiga', 'l1');
+    insertLead('recente', 'l2');
+    const removed = store.purgeOlderThan(30);
+    expect(removed).toBe(1);
+    expect(searchIds()).toEqual(['recente']);
+    expect(leadIds()).toEqual(['l2']);
+  });
+
+  it('remove sessões expiradas junto', () => {
+    store.createSession(1000);
+    now += 5000;
+    store.purgeOlderThan(30);
+    expect(rawSessionIds()).toHaveLength(0);
+  });
+});
