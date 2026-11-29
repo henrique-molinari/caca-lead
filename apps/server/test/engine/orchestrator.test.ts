@@ -329,6 +329,52 @@ describe('orquestrador: falhas de fonte, limites e cancelamento', () => {
   });
 });
 
+describe('orquestrador: prazo e encerramento efetivo', () => {
+  it('só libera nova busca depois que a anterior terminou de fato (409 enquanto encerra)', async () => {
+    const hang: SourceConnector = { id: 'hackernews', search: () => new Promise<RawCandidate[]>(() => undefined) };
+    const s = setup([hang]);
+    const first = s.orch.start(PRODUCT_URL);
+    s.orch.cancel(first.id);
+    expect(() => s.orch.start(PRODUCT_URL)).toThrowError(HttpError); // ainda encerrando
+    await s.orch.whenDone(first.id);
+    expect(s.orch.active()).toBeNull();
+    const second = s.orch.start(PRODUCT_URL);
+    s.orch.cancel(second.id);
+    await s.orch.whenDone(second.id);
+  });
+
+  it('o prazo em minutos aborta a busca mesmo com fonte travada e informa o motivo', async () => {
+    const hang: SourceConnector = { id: 'hackernews', search: () => new Promise<RawCandidate[]>(() => undefined) };
+    const s = setup([hang], { limits: { maxMinutes: 0.004 } }); // ~240 ms
+    const t0 = Date.now();
+    const r = await run(s);
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(r.search.status).toBe('incomplete');
+    expect(r.search.reason).toContain('tempo');
+  });
+
+  it('o SDK recebe o sinal da busca (createLlm com signal) e cancelar o aborta', async () => {
+    let received: AbortSignal | undefined;
+    const hang: SourceConnector = { id: 'hackernews', search: () => new Promise<RawCandidate[]>(() => undefined) };
+    const db = openDb(':memory:');
+    const orch = new SearchOrchestrator({
+      providers: { http: new FakeHttp().set(`${PRODUCT_URL}/`, reply(HOME)), createLlm: (l) => ((received = l.signal), new FakeLlm()), createConnectors: () => [hang] },
+      repo: new SearchRepo(db),
+      suppression: new Store(db, HMAC_KEY),
+      limits: LIMITS,
+      minLeadsTarget: 20,
+      concurrency: 2,
+      sleep: () => Promise.resolve(),
+    });
+    const search = orch.start(PRODUCT_URL);
+    expect(received).toBeDefined();
+    expect(received?.aborted).toBe(false);
+    orch.cancel(search.id);
+    expect(received?.aborted).toBe(true);
+    await orch.whenDone(search.id);
+  });
+});
+
 describe('orquestrador: produto', () => {
   it('URL sem conteúdo suficiente: failed com mensagem clara e evento error; nenhuma fonte consultada', async () => {
     const http = new FakeHttp();

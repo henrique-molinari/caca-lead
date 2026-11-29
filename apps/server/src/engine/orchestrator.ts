@@ -36,7 +36,7 @@ import { verifyCandidate, type VerifiedCandidate } from './verify.js';
 
 export interface EngineProviders {
   http: HttpClient;
-  createLlm(limits: { maxCalls: number; maxTokens: number }): LlmClient;
+  createLlm(limits: { maxCalls: number; maxTokens: number; maxWebSearches: number; signal: AbortSignal }): LlmClient;
   createConnectors(llm: LlmClient): SourceConnector[];
   githubToken?: string | undefined;
   stackExchangeKey?: string | undefined;
@@ -146,7 +146,7 @@ export class SearchOrchestrator {
 
   /** Há busca em andamento? */
   active(): string | null {
-    for (const r of this.#runs.values()) if (!r.canceled && !this.#finished.has(r.id)) return r.id;
+    for (const r of this.#runs.values()) if (!this.#finished.has(r.id)) return r.id;
     return null;
   }
   readonly #finished = new Set<string>();
@@ -214,7 +214,13 @@ export class SearchOrchestrator {
     const stats: SearchStats = emptyStats();
     const sleep = o.sleep ?? defaultSleep;
     const capWait = o.maxSourceWaitMs ?? 30_000;
-    const llm = o.providers.createLlm({ maxCalls: limits.maxLlmCalls, maxTokens: limits.maxTokens });
+    const llm = o.providers.createLlm({ maxCalls: limits.maxLlmCalls, maxTokens: limits.maxTokens, maxWebSearches: limits.maxWebSearches, signal });
+    // prazo: ao fim dos minutos, aborta a busca (chamadas em voo incluídas)
+    const deadlineTimer = setTimeout(() => {
+      if (!stop) stop = 'limite_tempo';
+      run.controller.abort();
+    }, Math.max(0, deadline - this.#now()));
+    deadlineTimer.unref();
     const connectors = o.providers.createConnectors(llm);
     const sourceState = new Map<string, SourceState>(connectors.map((c) => [c.id, { blockedUntil: 0, failures: 0, disabled: false }]));
     const connectorById = new Map(connectors.map((c) => [c.id, c]));
@@ -360,9 +366,12 @@ export class SearchOrchestrator {
       let understood;
       try {
         understood = await raced(understandProduct(run.url, { http: o.providers.http, llm, githubToken: o.providers.githubToken, signal }));
-        if (understood === null) return finish('canceled', null);
+        if (understood === null) {
+          if (run.canceled) return finish('canceled', null);
+          return finish('incomplete', `Foram encontrados 0 leads verificados (meta: ${o.minLeadsTarget}). Motivo: ${REASON_TEXT.limite_tempo}.`);
+        }
       } catch (e) {
-        if (signal.aborted) return finish('canceled', null);
+        if (signal.aborted) return run.canceled ? finish('canceled', null) : finish('incomplete', `Foram encontrados 0 leads verificados (meta: ${o.minLeadsTarget}). Motivo: ${REASON_TEXT.limite_tempo}.`);
         if (e instanceof ProductError) {
           repo.update(run.id, { status: 'failed', reason: e.message, stats, finished: true });
           emit({ type: 'error', data: { code: e.code, message: e.message } });
@@ -452,6 +461,7 @@ export class SearchOrchestrator {
       emit({ type: 'error', data: { code: 'internal_error', message: 'Erro interno durante a busca.' } });
       this.#o.log?.('falha inesperada na busca', { tipo: e instanceof Error ? e.name : 'desconhecido' });
     } finally {
+      clearTimeout(deadlineTimer);
       run.listeners.clear();
       this.#finished.add(run.id);
     }
