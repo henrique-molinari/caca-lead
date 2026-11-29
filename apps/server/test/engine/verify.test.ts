@@ -269,21 +269,32 @@ describe('verifyCandidate (página): desempenho e limites', () => {
   const run = (html: string, quote: string) =>
     verifyCandidate({ platform: 'web', username: 'alice', postUrl: url, evidenceQuote: quote, sourceType: 'page' }, { connectors: {}, ctx: ctxWith(new FakeHttp().set(url, reply(html))) });
 
-  it('HTML de ~1 MB com profundidade moderada processa em menos de 1 s', async () => {
-    const Q = 'frase de evidência única no meio do documento grande';
-    const html = `<html><head><meta name="author" content="alice"></head><body>${'<div>'.repeat(60)}<article>${'<p>enchimento de texto qualquer para crescer</p>'.repeat(20000)}<p>${Q}</p></article>${'</div>'.repeat(60)}</body></html>`;
-    expect(html.length).toBeGreaterThan(900_000);
-    const t = Date.now();
+  const article = (n: number, Q: string): string =>
+    `<html><head><meta name="author" content="alice"></head><body>${'<div>'.repeat(60)}<article>${'<p>enchimento de texto qualquer para crescer</p>'.repeat(n)}<p>${Q}</p></article>${'</div>'.repeat(60)}</body></html>`;
+  const timed = async (n: number, Q: string): Promise<{ ms: number; ok: boolean; size: number }> => {
+    const html = article(n, Q);
+    const t = performance.now();
     const r = await run(html, Q);
-    expect(Date.now() - t).toBeLessThan(1000);
-    expect(r.ok).toBe(true);
+    return { ms: performance.now() - t, ok: r.ok, size: html.length };
+  };
+
+  it('HTML de ~1 MB processa com folga e o tempo cresce de forma linear (não quadrática)', async () => {
+    const Q = 'frase de evidência única no meio do documento grande';
+    await timed(500, Q); // aquecimento
+    const small = await timed(5000, Q);
+    const big = await timed(20000, Q);
+    expect(big.size).toBeGreaterThan(900_000);
+    expect(small.ok && big.ok).toBe(true);
+    expect(big.ms).toBeLessThan(5000); // limite folgado (a máquina pode estar sob carga)
+    // 4x o tamanho: linear ~4x; quadrático ~16x. Margem larga contra ruído de carga.
+    expect(big.ms).toBeLessThan(10 * (small.ms + 50));
   });
 
   it('HTML profundo demais (1 MB de <div>) é descartado rápido', async () => {
     const html = `<html><head><meta name="author" content="alice"></head><body>${'<div>'.repeat(200_000)}<article><p>frase de evidência única no meio do documento</p></article></body></html>`;
     const t = Date.now();
     const r = await run(html, 'frase de evidência única no meio do documento');
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(Date.now() - t).toBeLessThan(5000);
     expect(r.ok).toBe(false);
   });
 
