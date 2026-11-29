@@ -78,8 +78,8 @@ describe('verifyCandidate (fonte via API oficial)', () => {
   });
 
   it('data ausente na fonte vira "data indisponível"', async () => {
-    const { publishedAt: _omit, ...noDate } = original;
-    const { publishedAt: _omit2, ...candNoDate } = cand;
+    const noDate: OriginalItem = { author: original.author, text: original.text, url: original.url };
+    const candNoDate: RawCandidate = { platform: cand.platform, username: cand.username, postUrl: cand.postUrl, evidenceQuote: cand.evidenceQuote, sourceType: cand.sourceType };
     const r = await run(candNoDate, noDate);
     expect(r.ok && r.verified.postDate).toBe('data indisponível');
   });

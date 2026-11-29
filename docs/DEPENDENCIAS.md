@@ -9,7 +9,7 @@ Cada dependência npm direta: motivo, versão fixada e conferência (registro of
 | @fastify/rate-limit | 11.3.0 | apps/server | Limite global de requisições | MIT |
 | @fastify/static | 10.1.12 | apps/server | Serve `apps/web/dist` em produção | MIT |
 | zod | 4.6.7 | apps/server, packages/shared | Esquemas estritos de entrada, saída, eventos e configuração | MIT |
-| @anthropic-ai/sdk | 1.12.0 | apps/server | Chamadas ao modelo (fase 2); usa o `fetch` do cliente anti-SSRF. Só instalado nesta fase | Apache-2.0 |
+| @anthropic-ai/sdk | 1.12.0 | apps/server | Chamadas ao modelo (`apps/server/src/engine/llm.ts`, desde a fase 2A); usa o `fetch` do cliente anti-SSRF | Apache-2.0 |
 | typescript | 6.0.3 | raiz (dev) | TypeScript estrito. 7.x ainda fora da faixa de versões aceita pelo typescript-eslint (`<6.1.0`) | Apache-2.0 |
 | vitest | 5.1.1 | raiz (dev) | Testes | MIT |
 | eslint | 10.15.0 | raiz (dev) | Lint | MIT |
