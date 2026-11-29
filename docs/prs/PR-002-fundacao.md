@@ -66,3 +66,7 @@ Nova revisão: (pendente)
 
 ## 10. Status
 Em revisão (v2)
+
+### Parecer v2 (revisor-seguranca, modelo opus)
+APROVADO em f12ead8. S-01 (CRÍTICA, bypass de /api por caminho codificado), S-02 (MÉDIA) e S-03 (BAIXA) corrigidos; o revisor testou ~150 variantes de caminho por socket cru (todas negadas). Testes 199/199, typecheck, lint, semgrep, gitleaks, osv-scanner e npm audit limpos.
+Status: Mergeado em development.
