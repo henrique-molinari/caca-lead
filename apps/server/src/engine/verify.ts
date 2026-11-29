@@ -7,7 +7,6 @@
  * - comparação: NFKC, espaços/quebras colapsados; autor sem diferenciar caixa; trecho exato.
  */
 import { DATE_UNAVAILABLE } from '@caca-lead/shared';
-import { MIN_SIGNAL_QUOTE, type Signal } from './scoring.js';
 import { extractJsonLd, htmlToText, isHidden, normalizeText, parseHtml, visibleText, walkElements, type HtmlElement } from './text.js';
 import type { ConnectorContext, DiscardReason, OriginalItem, Platform, RawCandidate, SourceConnector, SourceType } from './types.js';
 
@@ -200,13 +199,4 @@ export async function verifyCandidate(c: RawCandidate, deps: VerifyDeps): Promis
       candidate: c,
     },
   };
-}
-
-/** Mantém só os sinais cujo trecho consta (exato, normalizado) no texto verificado da fonte. */
-export function groundSignals(signals: readonly Signal[], originalText: string): Signal[] {
-  const text = normalizeText(originalText);
-  return signals.filter((s) => {
-    const q = normalizeText(s.quote);
-    return q.length >= MIN_SIGNAL_QUOTE && text.includes(q);
-  });
 }

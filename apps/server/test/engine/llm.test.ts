@@ -212,7 +212,7 @@ describe('injeção de prompt: nada vira lead sem verificação', () => {
     const http = new FakeHttp().set(pageUrl, hostilePage);
     const ctx = ctxWith(http);
     const a = await adversarial.extractSignals({ profile, items: [{ id: '1', text: 'x' }] });
-    expect(evaluateLead({ rubric: a[0]!.rubric, signals: a[0]!.signals, now: ctx.now(), publishedAt: '2026-11-01' }).entra).toBe(true); // a nota sozinha "passaria"
+    expect(evaluateLead({ rubric: a[0]!.rubric, signals: a[0]!.signals, originalText: 'we urgently need invoice software', now: ctx.now(), publishedAt: '2026-11-01' }).entra).toBe(true); // a nota sozinha "passaria"
     const r = await verifyCandidate(
       { platform: 'web', username: 'vitima_inventada', postUrl: pageUrl, evidenceQuote: 'we urgently need invoice software', sourceType: 'page' },
       { connectors: {}, ctx },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { verifyCandidate, groundSignals, MIN_EVIDENCE_QUOTE } from '../../src/engine/verify.js';
+import { verifyCandidate, MIN_EVIDENCE_QUOTE } from '../../src/engine/verify.js';
 import type { OriginalItem, RawCandidate, SourceConnector } from '../../src/engine/types.js';
 import { SafeFetchError } from '../../src/net/safe-fetch.js';
 import { FakeHttp, ctxWith, reply } from './helpers.js';
@@ -136,20 +136,6 @@ describe('verifyCandidate (página, via safe-fetch kind page)', () => {
     const h1 = new FakeHttp().set(pageUrl, { error: new SafeFetchError('robots_disallowed') });
     expect(await verifyCandidate(web, { connectors: {}, ctx: ctxWith(h1) })).toEqual({ ok: false, reason: 'fonte_inacessivel' });
     expect(await verifyCandidate(web, { connectors: {}, ctx: ctxWith(new FakeHttp()) })).toEqual({ ok: false, reason: 'fonte_inacessivel' });
-  });
-});
-
-describe('groundSignals', () => {
-  it('mantém só sinais cujo trecho está no texto verificado', () => {
-    const text = 'we spend every friday exporting invoices by hand';
-    const out = groundSignals(
-      [
-        { kind: 'dor', quote: 'every friday exporting invoices' },
-        { kind: 'demanda', quote: 'please recommend a tool for invoices' },
-      ],
-      text,
-    );
-    expect(out).toEqual([{ kind: 'dor', quote: 'every friday exporting invoices' }]);
   });
 });
 

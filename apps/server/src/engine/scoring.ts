@@ -14,6 +14,7 @@
  * Quem apenas combina com o público (aderência alta, sem sinal) NÃO entra.
  */
 import { z } from 'zod';
+import { normalizeText } from './text.js';
 import type { DiscardReason } from './types.js';
 
 const Grade = z.number().int().min(0).max(5);
@@ -44,9 +45,20 @@ function addMonths(d: Date, m: number): Date {
   return x;
 }
 
+/** Mantém só os sinais de tipo válido cujo trecho consta (exato, normalizado) no texto verificado da fonte. */
+export function groundSignals(signals: readonly Signal[], originalText: string): Signal[] {
+  const text = normalizeText(originalText);
+  return signals.filter((s) => {
+    const q = normalizeText(s.quote);
+    return SIGNAL_KINDS.includes(s.kind) && q.length >= MIN_SIGNAL_QUOTE && text.includes(q);
+  });
+}
+
 export interface EvaluationInput {
   rubric: Rubric;
   signals: readonly Signal[];
+  /** Texto original verificado da fonte: só contam sinais cujo trecho consta nele. */
+  originalText: string;
   publishedAt?: string | undefined;
   now: Date;
 }
@@ -72,7 +84,7 @@ export function evaluateLead(input: EvaluationInput): Evaluation {
   const momentoEfetivo = Math.min(rubric.momento, cap);
   const score = computeScore({ ...rubric, momento: momentoEfetivo });
 
-  const hasSignal = input.signals.some((s) => SIGNAL_KINDS.includes(s.kind) && s.quote.trim().length >= MIN_SIGNAL_QUOTE);
+  const hasSignal = groundSignals(input.signals, input.originalText).length > 0;
   if (!hasSignal) return { score, momentoEfetivo, entra: false, reason: 'sem_sinal' };
   if (score < MIN_SCORE) return { score, momentoEfetivo, entra: false, reason: 'abaixo_do_minimo' };
   return { score, momentoEfetivo, entra: true };
