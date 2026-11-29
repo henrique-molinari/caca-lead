@@ -8,7 +8,7 @@
  */
 import { DATE_UNAVAILABLE } from '@caca-lead/shared';
 import { MIN_SIGNAL_QUOTE, type Signal } from './scoring.js';
-import { extractJsonLd, htmlToText, normalizeText } from './text.js';
+import { decodeEntities, extractJsonLd, htmlToText, normalizeText } from './text.js';
 import type { ConnectorContext, DiscardReason, OriginalItem, Platform, RawCandidate, SourceConnector, SourceType } from './types.js';
 
 export const MIN_EVIDENCE_QUOTE = 20;
@@ -61,14 +61,37 @@ function pageDate(html: string): string | undefined {
   return undefined;
 }
 
+/** Autores declarados na estrutura da página: meta author, JSON-LD author e elementos marcados como autor. */
+export function pageAuthors(html: string): string[] {
+  const out: string[] = [];
+  const clean = html.replace(/<!--[\s\S]*?-->/g, ' ');
+  for (const m of clean.matchAll(/<meta\b[^>]*\bname\s*=\s*["']author["'][^>]*\bcontent\s*=\s*["']([^"']+)["']/gi)) out.push(decodeEntities(m[1] ?? ''));
+  for (const m of clean.matchAll(/<([a-z0-9]+)\b[^>]*\b(?:class|itemprop|rel|data-author|id)\s*=\s*["'][^"']*\b(?:author|byline|username|poster|vcard)\b[^"']*["'][^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    out.push(htmlToText(m[2] ?? ''));
+  }
+  for (const block of extractJsonLd(html)) {
+    const nodes = Array.isArray(block) ? block : [block];
+    for (const n of nodes) {
+      const a = (n as { author?: unknown } | null)?.author;
+      for (const x of Array.isArray(a) ? a : [a]) {
+        if (typeof x === 'string') out.push(x);
+        else if (x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string') out.push((x as { name: string }).name);
+      }
+    }
+  }
+  return out.map((a) => normalizeText(a).replace(/^by\s+/i, '')).filter((a) => a.length > 0 && a.length <= 200);
+}
+
 async function fetchPageOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {
   const r = await ctx.http.fetch(c.postUrl, { kind: 'page', ...(ctx.signal ? { signal: ctx.signal } : {}) });
   if (r.status < 200 || r.status >= 300) return null;
   const html = r.text();
   const publishedAt = pageDate(html);
   const text = htmlToText(html);
-  // em página, o "autor" é verificado como presença do nome no texto: guardamos o próprio nome se constar
-  const author = normalizeText(text).toLowerCase().includes(normUser(c.username)) ? c.username : '';
+  // Em página, citar o nome no texto não basta (um texto hostil pode nomear qualquer um):
+  // o autor precisa estar numa marcação de autoria da página (meta author, JSON-LD, class/itemprop author).
+  const wanted = normUser(c.username);
+  const author = pageAuthors(html).some((a) => normUser(a) === wanted) ? c.username : '';
   return { author, text, ...(publishedAt ? { publishedAt } : {}), url: r.url };
 }
 

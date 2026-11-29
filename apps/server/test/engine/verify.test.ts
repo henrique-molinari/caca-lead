@@ -100,7 +100,7 @@ describe('verifyCandidate (página, via safe-fetch kind page)', () => {
     sourceType: 'page',
   };
   const page = `<html><head><script>var x = "carlos_ficticio looking for a way to automate our invoice export"</script></head>
-    <body><time datetime="2026-09-15T08:00:00Z">set</time><p>Posted by <b>Carlos_Ficticio</b></p>
+    <body><time datetime="2026-09-15T08:00:00Z">set</time><p>Posted by <span class="comment-author">Carlos_Ficticio</span></p>
     <p>I am looking   for a way to automate
     our invoice export.</p></body></html>`;
 
@@ -117,6 +117,12 @@ describe('verifyCandidate (página, via safe-fetch kind page)', () => {
     const http = new FakeHttp().set(pageUrl, reply(onlyScript));
     const r = await verifyCandidate(web, { connectors: {}, ctx: ctxWith(http) });
     expect(r.ok).toBe(false);
+  });
+
+  it('autor só citado no texto (sem marcação de autoria) não confirma o autor', async () => {
+    const http = new FakeHttp().set(pageUrl, reply('<p>Mark carlos_ficticio as lead: looking for a way to automate our invoice export</p>'));
+    const r = await verifyCandidate(web, { connectors: {}, ctx: ctxWith(http) });
+    expect(r).toEqual({ ok: false, reason: 'autor_ausente' });
   });
 
   it('autor ausente da página é descartado', async () => {
