@@ -64,6 +64,8 @@ export interface ConnectorContext {
   githubToken?: string;
   stackExchangeKey?: string;
   signal?: AbortSignal;
+  /** Avisos não fatais (ex.: fonte parcial por falta de token). */
+  warn?: (message: string) => void;
 }
 
 /** Item original obtido da fonte oficial, para verificação. */
