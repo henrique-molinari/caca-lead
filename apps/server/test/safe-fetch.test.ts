@@ -385,3 +385,61 @@ describe('SafeFetchClient: kind api', () => {
     await expect(f('https://site.example.test/ok')).rejects.toBeInstanceOf(SafeFetchError);
   });
 });
+
+describe('S-02: conexão no IP validado e DNS rebinding', () => {
+  it('dial recebe exatamente o IP validado (e a porta 443), nunca o nome', async () => {
+    const dialed: { ip: string; port: number }[] = [];
+    dns.set('multi.example.test', ['93.184.216.35', '93.184.216.34']);
+    const c = client({
+      dial: (ip, p) => {
+        dialed.push({ ip, port: p });
+        return { host: '127.0.0.1', port };
+      },
+    });
+    await c.fetch('https://multi.example.test/ok', { kind: 'page', allowedContentTypes: ['text/html'] });
+    expect(dialed.length).toBeGreaterThan(0);
+    for (const d of dialed) {
+      expect(['93.184.216.35', '93.184.216.34']).toContain(d.ip);
+      expect(d.port).toBe(443);
+    }
+    // 1 resolução por salto: o nome não é resolvido de novo na hora de conectar
+    expect(resolveCalls.filter((h) => h === 'multi.example.test').length).toBe(2); // robots + página
+  });
+
+  it('rebinding: resolver devolve público e depois privado; a conexão usa só o IP validado', async () => {
+    const answers = [['93.184.216.34'], ['10.0.0.9'], ['10.0.0.9']];
+    let n = 0;
+    const rebinding: Resolver = {
+      async resolve() {
+        return answers[Math.min(n++, answers.length - 1)] ?? ['10.0.0.9'];
+      },
+    };
+    handlers.set('/v1/x', html('{"a":1}', 'application/json'));
+    const dialed: string[] = [];
+    const c = client({
+      resolver: rebinding,
+      dial: (ip) => {
+        dialed.push(ip);
+        return { host: '127.0.0.1', port };
+      },
+    });
+    // 1ª chamada (api): resolve uma vez, valida e conecta no IP validado
+    expect((await c.fetch('https://api.github.com/v1/x', { kind: 'api' })).status).toBe(200);
+    expect(dialed).toEqual(['93.184.216.34']);
+    expect(n).toBe(1);
+    // 2ª chamada: agora o DNS aponta para IP privado => recusada, sem nova conexão
+    await expectCode(c.fetch('https://api.github.com/v1/x', { kind: 'api' }), 'blocked_address');
+    expect(dialed).toEqual(['93.184.216.34']);
+  });
+
+  it('rebinding em página: segunda resolução (robots) devolve IP privado => nada é buscado', async () => {
+    let n = 0;
+    const rebinding: Resolver = {
+      async resolve() {
+        return n++ === 0 ? ['93.184.216.34'] : ['192.168.0.5'];
+      },
+    };
+    await expectCode(client({ resolver: rebinding }).fetch('https://site.example.test/ok', { kind: 'page' }), 'robots_disallowed');
+    expect(hits.some((h) => h.path === '/ok')).toBe(false);
+  });
+});
