@@ -183,7 +183,7 @@ describe('verifyCandidate (página): autoria no mesmo escopo do trecho', () => {
   });
 
   it('autor por meta author vale como autor único da página', async () => {
-    const html = `<html><head><meta name="author" content="Ana_Blog"></head><body><p>${ARTICLE}</p></body></html>`;
+    const html = `<html><head><meta name="author" content="Ana_Blog"></head><body><article><p>${ARTICLE}</p></article></body></html>`;
     expect((await check(html, 'ana_blog', ARTICLE)).ok).toBe(true);
   });
 
@@ -201,5 +201,94 @@ describe('verifyCandidate (página): autoria no mesmo escopo do trecho', () => {
     const html = `<article><span class="author">maria_teste</span><p>${ARTICLE}</p></article>`;
     expect((await check(html, 'mаria_teste', ARTICLE)).ok).toBe(false); // "а" cirílico
     expect(await check(html, 'maria_teste', ARTICLE.replace('ferramenta', 'ferrаmenta'))).toEqual({ ok: false, reason: 'trecho_ausente' });
+  });
+});
+
+describe('verifyCandidate (página): autoria de documento e contêineres de comentário', () => {
+  const url = 'https://blog.example.com/p';
+  const Q = 'Estamos procurando uma ferramenta para gerar relatórios automaticamente';
+  const web = (username: string, quote: string): RawCandidate => ({ platform: 'web', username, postUrl: url, evidenceQuote: quote, sourceType: 'page' });
+  const check = (html: string, username: string, quote: string) =>
+    verifyCandidate(web(username, quote), { connectors: {}, ctx: ctxWith(new FakeHttp().set(url, reply(html))) });
+  const meta = '<head><meta name="author" content="alice"></head>';
+
+  it.each([
+    ['section.comments', `<section class="comments"><p>${Q}</p></section>`],
+    ['div.comment', `<div class="comment"><p>${Q}</p></div>`],
+    ['div sem classe dentro de #comments', `<div id="comments"><div><p>${Q}</p></div></div>`],
+    ['reply', `<div class="reply"><p>${Q}</p></div>`],
+    ['itemprop comment', `<div itemprop="comment"><p>${Q}</p></div>`],
+    ['aside', `<aside><p>${Q}</p></aside>`],
+    ['footer', `<footer><p>${Q}</p></footer>`],
+    ['form', `<form><p>${Q}</p></form>`],
+    ['answer', `<div class="answer"><p>${Q}</p></div>`],
+    ['review', `<div class="review"><p>${Q}</p></div>`],
+  ])('autor de documento (meta alice) não cobre trecho em %s', async (_n, inner) => {
+    const html = `<html>${meta}<body><article><p>texto do artigo sem relação</p></article>${inner}</body></html>`;
+    expect(await check(html, 'alice', Q)).toEqual({ ok: false, reason: 'autor_ausente' });
+    expect(await check(html, 'mallory', Q)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('PoC do revisor: meta alice, comentário de mallory com img alt=mallory', async () => {
+    const html = `<html>${meta}<body><article><p>artigo</p></article><section class="comments"><div class="comment"><img alt="mallory"><div><p>${Q}</p></div></div></section></body></html>`;
+    expect((await check(html, 'mallory', Q)).ok).toBe(false);
+    expect((await check(html, 'alice', Q)).ok).toBe(false);
+  });
+
+  it('autor de documento cobre trecho no <article>, no articleBody e no <main>', async () => {
+    for (const body of [`<article><p>${Q}</p></article>`, `<div itemprop="articleBody"><p>${Q}</p></div>`, `<main><p>${Q}</p></main>`]) {
+      expect((await check(`<html>${meta}<body>${body}<section class="comments"><div class="comment">oi</div></section></body></html>`, 'alice', Q)).ok).toBe(true);
+    }
+  });
+
+  it('sem <article>/<main> identificável, autor só de documento não basta', async () => {
+    expect(await check(`<html>${meta}<body><div><p>${Q}</p></div></body></html>`, 'alice', Q)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('trecho num comentário só vale com marcador do PRÓPRIO comentário', async () => {
+    const html = `<html>${meta}<body><article><p>artigo</p></article><div class="comments"><div class="comment"><span class="comment-author">mallory</span><p>${Q}</p></div><div class="comment"><span class="comment-author">outro</span><p>x</p></div></div></body></html>`;
+    expect((await check(html, 'mallory', Q)).ok).toBe(true);
+    expect((await check(html, 'alice', Q)).ok).toBe(false);
+  });
+
+  it('<img alt> não é autoria nem evidência', async () => {
+    const html = `<html><body><article><img alt="mallory" src="x.png"><img alt="${Q}"><p>artigo qualquer</p></article></body></html>`;
+    expect((await check(html, 'mallory', 'artigo qualquer')).ok).toBe(false);
+    const r = await check(`<html>${meta}<body><article><img alt="${Q}"></article></body></html>`, 'alice', Q);
+    expect(r).toEqual({ ok: false, reason: 'trecho_ausente' });
+  });
+
+  it('conteúdo escondido por classe ou <details> fechado não vale como evidência', async () => {
+    const html = `<html>${meta}<body><article><span class="sr-only">${Q}</span><details><summary>x</summary>${Q}</details></article></body></html>`;
+    expect(await check(html, 'alice', Q)).toEqual({ ok: false, reason: 'trecho_ausente' });
+  });
+});
+
+describe('verifyCandidate (página): desempenho e limites', () => {
+  const url = 'https://blog.example.com/big';
+  const run = (html: string, quote: string) =>
+    verifyCandidate({ platform: 'web', username: 'alice', postUrl: url, evidenceQuote: quote, sourceType: 'page' }, { connectors: {}, ctx: ctxWith(new FakeHttp().set(url, reply(html))) });
+
+  it('HTML de ~1 MB com profundidade moderada processa em menos de 1 s', async () => {
+    const Q = 'frase de evidência única no meio do documento grande';
+    const html = `<html><head><meta name="author" content="alice"></head><body>${'<div>'.repeat(60)}<article>${'<p>enchimento de texto qualquer para crescer</p>'.repeat(20000)}<p>${Q}</p></article>${'</div>'.repeat(60)}</body></html>`;
+    expect(html.length).toBeGreaterThan(900_000);
+    const t = Date.now();
+    const r = await run(html, Q);
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(r.ok).toBe(true);
+  });
+
+  it('HTML profundo demais (1 MB de <div>) é descartado rápido', async () => {
+    const html = `<html><head><meta name="author" content="alice"></head><body>${'<div>'.repeat(200_000)}<article><p>frase de evidência única no meio do documento</p></article></body></html>`;
+    const t = Date.now();
+    const r = await run(html, 'frase de evidência única no meio do documento');
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(r.ok).toBe(false);
+  });
+
+  it('mais de 50 mil nós é descartado', async () => {
+    const html = `<html><head><meta name="author" content="alice"></head><body><article>${'<i>a</i>'.repeat(30000)}<p>frase de evidência única no meio do documento</p></article></body></html>`;
+    expect((await run(html, 'frase de evidência única no meio do documento')).ok).toBe(false);
   });
 });

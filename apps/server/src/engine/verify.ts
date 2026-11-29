@@ -7,7 +7,7 @@
  * - comparação: NFKC, espaços/quebras colapsados; autor sem diferenciar caixa; trecho exato.
  */
 import { DATE_UNAVAILABLE } from '@caca-lead/shared';
-import { extractJsonLd, htmlToText, isHidden, normalizeText, parseHtml, visibleText, walkElements, type HtmlElement } from './text.js';
+import { buildTextIndex, extractJsonLd, isHidden, normalizeText, parseHtml, walkElements, type HtmlElement } from './text.js';
 import type { ConnectorContext, DiscardReason, OriginalItem, Platform, RawCandidate, SourceConnector, SourceType } from './types.js';
 
 export const MIN_EVIDENCE_QUOTE = 20;
@@ -62,12 +62,18 @@ function pageDate(html: string): string | undefined {
 
 const AUTHOR_MARK = /(?:^|[\s_-])(author|byline|username|poster|vcard)(?:$|[\s_-])/i;
 const COMMENT_MARK = /(?:^|[\s_-])(comments?|replies|reply|respond|responses?|discussion|reviews?|answers?)(?:$|[\s_-])/i;
+const BAD_TAGS = new Set(['aside', 'footer', 'form', 'nav']);
+const MAIN_TAGS = new Set(['article', 'main']);
+export const PAGE_MAX_DEPTH = 64;
+export const PAGE_MAX_NODES = 50_000;
 
 function markAttrs(el: HtmlElement): string[] {
   return ['class', 'itemprop', 'rel', 'data-author', 'id', 'itemtype'].map((k) => el.attrs[k] ?? '').filter(Boolean);
 }
 const isAuthorMarker = (el: HtmlElement): boolean => markAttrs(el).some((v) => AUTHOR_MARK.test(v));
-const isCommentish = (el: HtmlElement): boolean => markAttrs(el).some((v) => COMMENT_MARK.test(v));
+/** Contêiner de comentário/resposta/avaliação ou área lateral/rodapé/formulário: não é o corpo do artigo. */
+const isBadContainer = (el: HtmlElement): boolean => BAD_TAGS.has(el.tag) || markAttrs(el).some((v) => COMMENT_MARK.test(v));
+const isMainScope = (el: HtmlElement): boolean => MAIN_TAGS.has(el.tag) || /articlebody/i.test(el.attrs['itemprop'] ?? '');
 
 function cleanAuthor(raw: string): string {
   return normalizeText(raw).replace(/^(?:by|por)\s+/i, '');
@@ -76,7 +82,7 @@ function cleanAuthor(raw: string): string {
 interface Marker {
   el: HtmlElement;
   name: string;
-  /** Contêiner de comentário ao qual a autoria pertence (null = autoria do documento/artigo). */
+  /** Contêiner ruim (comentário etc.) ao qual a autoria pertence; null = autoria do corpo do documento. */
   scope: HtmlElement | null;
 }
 
@@ -85,38 +91,45 @@ function containsEl(anc: HtmlElement, el: HtmlElement): boolean {
   return false;
 }
 
-/** Elementos mais profundos cujo texto visível contém o trecho. */
-function deepestContaining(el: HtmlElement, quote: string, out: HtmlElement[]): void {
+function nearest(el: HtmlElement | null, pred: (e: HtmlElement) => boolean): HtmlElement | null {
+  for (let n = el; n; n = n.parent) if (pred(n)) return n;
+  return null;
+}
+
+/** Elementos mais profundos cujo texto visível contém o trecho (usa o índice de texto, uma passada). */
+function deepestContaining(el: HtmlElement, quote: string, index: Map<HtmlElement, string>, out: HtmlElement[]): void {
   let found = false;
   for (const c of el.children) {
-    if (typeof c === 'string' || isHidden(c)) continue;
-    if (normalizeText(visibleText(c)).includes(quote)) {
+    if (typeof c === 'string') continue;
+    if ((index.get(c) ?? '').includes(quote)) {
       found = true;
-      deepestContaining(c, quote, out);
+      deepestContaining(c, quote, index, out);
     }
   }
   if (!found) out.push(el);
 }
 
 /**
- * Autoria no MESMO escopo do trecho. O trecho precisa estar dentro de um contêiner que tenha
- * exatamente um autor distinto (o lead). Marcadores de autoria dentro de comentários só contam
- * para trechos dentro do mesmo comentário; no nível do documento exige-se autor único (meta
- * author, JSON-LD e marcadores fora de comentários). Devolve o nome do autor na fonte, ou null.
+ * Autoria no MESMO escopo do trecho.
+ * - Trecho dentro de contêiner de comentário/resposta/avaliação, <aside>, <footer>, <form>: só vale
+ *   com marcador de autoria do PRÓPRIO contêiner (e nada de autoria de documento).
+ * - Trecho fora desses contêineres: marcadores fora deles no ancestral mais próximo; se não houver,
+ *   autoria de documento (meta author/JSON-LD + marcadores do corpo) só vale se o trecho estiver em
+ *   <article>, [itemprop=articleBody] ou <main>, e com autor único.
+ * - Mais de um autor distinto no escopo: recusa. Devolve o nome do autor na fonte, ou null.
  */
-export function authorOfQuote(html: string, username: string, quote: string): string | null {
+export function authorOfQuote(root: HtmlElement, index: Map<HtmlElement, string>, html: string, username: string, quote: string): string | null {
+  if (root.untrusted || root.overflow) return null;
   const wanted = normUser(username);
-  const root = parseHtml(html);
   const markers: Marker[] = [];
   walkElements(root, (el) => {
     if (isHidden(el)) return false;
     if (isAuthorMarker(el)) {
-      const name = cleanAuthor(visibleText(el));
+      const name = cleanAuthor(index.get(el) ?? '');
       if (name && name.length <= 200) {
-        let scope: HtmlElement | null = null;
-        for (let n = el.parent; n && !scope; n = n.parent) if (isCommentish(n)) scope = n;
+        let scope = nearest(el.parent, isBadContainer);
         // marcador de comentário sem contêiner: nunca vale para trecho fora dele
-        if (!scope && isCommentish(el)) scope = el;
+        if (!scope && markAttrs(el).some((v) => COMMENT_MARK.test(v))) scope = el;
         markers.push({ el, name, scope });
       }
     }
@@ -138,14 +151,20 @@ export function authorOfQuote(html: string, username: string, quote: string): st
   }
 
   const targets: HtmlElement[] = [];
-  deepestContaining(root, quote, targets);
+  deepestContaining(root, quote, index, targets);
   for (const q of targets) {
-    const valid = markers.filter((m) => !containsEl(m.el, q) && (m.scope === null || containsEl(m.scope, q)));
+    if (q.tag === '#root') continue;
+    const bad = nearest(q, isBadContainer);
+    const valid = markers.filter((m) => !containsEl(m.el, q) && m.scope === bad);
     for (let anc: HtmlElement | null = q; anc; anc = anc.parent) {
       const isRoot = anc.tag === '#root';
       const here = valid.filter((m) => containsEl(anc as HtmlElement, m.el));
-      const names = [...here.map((m) => m.name), ...(isRoot ? virtual : [])];
-      if (names.length === 0) continue;
+      const docLevel = isRoot && !bad && nearest(q, isMainScope) !== null;
+      const names = [...here.map((m) => m.name), ...(docLevel ? virtual : [])];
+      if (names.length === 0) {
+        if (anc === bad) break;
+        continue;
+      }
       const distinct = new Set(names.map(normUser));
       if (distinct.size === 1 && distinct.has(wanted)) return names[0] ?? null;
       break;
@@ -158,11 +177,14 @@ async function fetchPageOriginal(c: RawCandidate, ctx: ConnectorContext): Promis
   const r = await ctx.http.fetch(c.postUrl, { kind: 'page', ...(ctx.signal ? { signal: ctx.signal } : {}) });
   if (r.status < 200 || r.status >= 300) return null;
   const html = r.text();
+  const tree = parseHtml(html, { maxDepth: PAGE_MAX_DEPTH, maxNodes: PAGE_MAX_NODES });
+  if (tree.overflow) return null; // profundo/grande demais: página descartada
+  const index = buildTextIndex(tree);
+  const text = index.get(tree) ?? '';
   const publishedAt = pageDate(html);
-  const text = htmlToText(html);
   // Em página, citar o nome no texto não basta: o autor precisa constar numa marcação de autoria
   // do MESMO escopo do trecho (ver authorOfQuote).
-  const author = authorOfQuote(html, c.username, normalizeText(c.evidenceQuote)) ?? '';
+  const author = authorOfQuote(tree, index, html, c.username, normalizeText(c.evidenceQuote)) ?? '';
   return { author, text, ...(publishedAt ? { publishedAt } : {}), url: r.url };
 }
 
@@ -178,13 +200,13 @@ export async function verifyCandidate(c: RawCandidate, deps: VerifyDeps): Promis
   }
   if (!original) return { ok: false, reason: 'fonte_inacessivel' };
 
-  if (normUser(c.username) === '' || normUser(original.author) !== normUser(c.username)) {
-    return { ok: false, reason: 'autor_ausente' };
-  }
-
   const quote = normalizeText(c.evidenceQuote);
   const text = normalizeText(original.text);
   if (quote.length < MIN_EVIDENCE_QUOTE || !text.includes(quote)) return { ok: false, reason: 'trecho_ausente' };
+
+  if (normUser(c.username) === '' || normUser(original.author) !== normUser(c.username)) {
+    return { ok: false, reason: 'autor_ausente' };
+  }
 
   return {
     ok: true,
