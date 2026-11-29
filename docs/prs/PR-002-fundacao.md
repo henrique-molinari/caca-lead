@@ -26,7 +26,7 @@ Teste manual: `npm start` sem variáveis (deve sair com código 1 citando os nom
 - `npm ci --ignore-scripts`: ok, `found 0 vulnerabilities`.
 - `npm audit`: `found 0 vulnerabilities`.
 - `npm run typecheck`: sem erros. `npm run lint`: sem avisos.
-- `npm test`: `Test Files 6 passed (6)`, `Tests 180 passed (180)` (shared 9, ip 56, safe-fetch 53, config 11, db 9, app 42).
+- `npm test`: `Test Files  6 passed (6)`, `Tests  199 passed (199)` (shared 9, ip 56, safe-fetch 56, config 11, db 9, app 58).
 - `semgrep scan --config p/default --config .semgrep/ --error --metrics=off`: `Ran 254 rules on 57 files: 0 findings`.
 - `gitleaks git --redact`: `12 commits scanned ... no leaks found`.
 - `osv-scanner scan source -L package-lock.json`: `found 268 packages ... No issues found`.
