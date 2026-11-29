@@ -243,17 +243,15 @@ describe('limites e erros', () => {
   });
 });
 
-describe('rotas de busca (esqueleto autenticado)', () => {
-  it('validam entrada com Zod estrito e respondem 501 quando válidas', async () => {
+describe('rotas de busca: validação de entrada e ids desconhecidos', () => {
+  it('validam entrada com Zod estrito; ids desconhecidos => 404; sem busca => 404 em current', async () => {
     t = await startApp();
     const cookie = await t.session();
     const post = (body: string) => t!.req('POST', '/api/searches', { cookie, body });
     expect((await post('{"url":"nao-url"}')).status).toBe(400);
     expect((await post('{"url":"http://exemplo.test/"}')).status).toBe(400);
     expect((await post('{"url":"https://exemplo.test/","x":1}')).status).toBe(400);
-    const ok = await post('{"url":"https://exemplo.test/"}');
-    expect(ok.status).toBe(501);
-    expect(ok.json()).toMatchObject({ error: { code: 'not_implemented' } });
+    expect((await post('{"url":"https://github.com/so-dono"}')).status).toBe(400);
 
     expect((await t.req('DELETE', '/api/searches/abc', { cookie })).status).toBe(400);
     for (const [m, p] of [
@@ -266,8 +264,17 @@ describe('rotas de busca (esqueleto autenticado)', () => {
       ['GET', `/api/searches/${UUID}/leads`],
     ] as const) {
       const r = await t.req(m, p, { cookie, ...(m === 'POST' ? { body: '{}' } : {}) });
-      expect(r.status, `${m} ${p}`).toBe(501);
+      expect(r.status, `${m} ${p}`).toBe(404);
+      expect(r.json()).toMatchObject({ error: { code: 'not_found' } });
     }
+  });
+
+  it('GET /api/session: {ok:true}; com modo demo, {ok:true, demo:true}', async () => {
+    t = await startApp();
+    expect((await t.req('GET', '/api/session', { cookie: await t.session() })).json()).toEqual({ ok: true });
+    await t.close();
+    t = await startApp({ demo: true });
+    expect((await t.req('GET', '/api/session', { cookie: await t.session() })).json()).toEqual({ ok: true, demo: true });
   });
 
   it('POST /api/suppress grava só o hash e é idempotente', async () => {

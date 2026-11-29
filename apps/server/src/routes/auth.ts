@@ -10,11 +10,12 @@ interface Deps {
   store: Store;
   now: () => number;
   loginDelayMs: number;
+  demo: boolean;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs }: Deps): void {
+export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs, demo }: Deps): void {
   const limiter = new LoginLimiter(5, 15 * 60_000, now);
 
   app.get('/api/health', { config: { public: true } }, async () => ({ ok: true }));
@@ -43,5 +44,5 @@ export function registerAuthRoutes(app: FastifyInstance, { config, store, now, l
     return { ok: true };
   });
 
-  app.get('/api/session', async () => ({ ok: true }));
+  app.get('/api/session', async () => (demo ? { ok: true, demo: true } : { ok: true }));
 }

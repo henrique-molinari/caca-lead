@@ -7,7 +7,10 @@ import { join, resolve } from 'node:path';
 import type { Writable } from 'node:stream';
 import type { Config } from './config.js';
 import { Store, openDb } from './db.js';
+import { SearchOrchestrator, type EngineProviders } from './engine/orchestrator.js';
+import { createRealProviders } from './engine/providers.js';
 import { toErrorResponse } from './errors.js';
+import { SearchRepo } from './searches-repo.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerSearchRoutes } from './routes/searches.js';
 import { isApiPath, registerSecurity } from './security.js';
@@ -23,6 +26,12 @@ export interface AppOptions {
   globalRateLimit?: { max: number; timeWindowMs: number };
   /** Pasta do front-end compilado (padrão: apps/web/dist, se existir). */
   webDist?: string;
+  /** Provedores do motor (padrão: reais). O modo demo e os testes injetam sintéticos. */
+  providers?: EngineProviders;
+  /** Modo de demonstração: GET /api/session devolve demo:true. */
+  demo?: boolean;
+  /** Ajustes do orquestrador (testes). */
+  engine?: { sleep?: (ms: number, signal: AbortSignal) => Promise<void>; maxSourceWaitMs?: number; maxRounds?: number };
 }
 
 const BODY_LIMIT = 64 * 1024;
@@ -73,8 +82,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     errorResponseBuilder: () => Object.assign(new Error('rate limit'), { statusCode: 429 }),
   });
 
-  registerAuthRoutes(app, { config, store, now, loginDelayMs: options.loginDelayMs ?? 500 });
-  registerSearchRoutes(app, store);
+  const repo = new SearchRepo(store.db, now);
+  repo.failInterrupted();
+  const orchestrator = new SearchOrchestrator({
+    providers: options.providers ?? createRealProviders(config),
+    repo,
+    suppression: store,
+    limits: config.limits,
+    minLeadsTarget: config.minLeadsTarget,
+    concurrency: config.searchConcurrency,
+    now,
+    ...(options.engine ?? {}),
+    log: (message, fields) => app.log.info({ ...fields }, message),
+  });
+  app.addHook('onClose', async () => {
+    await orchestrator.shutdown();
+  });
+
+  registerAuthRoutes(app, { config, store, now, loginDelayMs: options.loginDelayMs ?? 500, demo: options.demo === true });
+  registerSearchRoutes(app, { store, repo, orchestrator });
 
   const webDist = resolve(options.webDist ?? join(import.meta.dirname, '../../web/dist'));
   const hasWeb = existsSync(join(webDist, 'index.html'));
