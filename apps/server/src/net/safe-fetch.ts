@@ -13,6 +13,8 @@
  */
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
+import { createGunzip, createInflate } from 'node:zlib';
+import type { Readable } from 'node:stream';
 import { isIP } from 'node:net';
 import { isPublicIp } from './ip.js';
 
@@ -178,7 +180,9 @@ export class SafeFetchClient {
         ...(init?.signal ? { signal: init.signal } : {}),
       });
       const nullBody = r.status === 204 || r.status === 205 || r.status === 304;
-      return new Response(nullBody ? null : new Uint8Array(r.body), { status: r.status, headers: r.headers });
+      // o corpo já vem decodificado: não repassar cabeçalhos que descrevem o corpo comprimido
+      const outHeaders = Object.fromEntries(Object.entries(r.headers).filter(([k]) => k !== 'content-encoding' && k !== 'content-length'));
+      return new Response(nullBody ? null : new Uint8Array(r.body), { status: r.status, headers: outHeaders });
     }) as typeof globalThis.fetch;
   }
 
@@ -319,7 +323,7 @@ export class SafeFetchClient {
       accept: '*/*',
       ...headers,
       host: url.host,
-      'accept-encoding': 'identity',
+      'accept-encoding': 'gzip, deflate',
       connection: 'close',
     };
     if (body !== undefined) reqHeaders['content-length'] = String(Buffer.byteLength(body));
@@ -366,8 +370,11 @@ export class SafeFetchClient {
         for (const [k, v] of Object.entries(res.headers)) {
           if (v !== undefined) rh[k] = Array.isArray(v) ? v.join(', ') : v;
         }
+        const enc = rh['content-encoding']?.trim().toLowerCase();
+        const decoder = enc === 'gzip' || enc === 'x-gzip' ? createGunzip() : enc === 'deflate' ? createInflate() : null;
         const fail = (code: SafeFetchErrorCode): void => {
           finish(() => reject(new SafeFetchError(code)));
+          decoder?.destroy();
           res.destroy();
           req.destroy();
         };
@@ -378,8 +385,7 @@ export class SafeFetchClient {
           res.on('error', () => finish(() => reject(new SafeFetchError('connection_failed'))));
           return;
         }
-        const enc = rh['content-encoding']?.toLowerCase();
-        if (enc && enc !== 'identity') return fail('content_encoding_not_supported');
+        if (enc && enc !== 'identity' && !decoder) return fail('content_encoding_not_supported');
         const declared = rh['content-length'] !== undefined ? Number(rh['content-length']) : null;
         const hasBody = status !== 204 && status !== 304 && declared !== 0;
         if (hasBody && !opts.anyContentType) {
@@ -389,12 +395,22 @@ export class SafeFetchClient {
         if (declared !== null && Number.isFinite(declared) && declared > maxBytes) return fail('body_too_large');
         const chunks: Buffer[] = [];
         let size = 0;
-        res.on('data', (c: Buffer) => {
+        // com compressão, o limite vale para o corpo comprimido E, separadamente, para o descomprimido
+        let rawSize = 0;
+        const source: Readable = decoder ? res.pipe(decoder) : res;
+        if (decoder) {
+          res.on('data', (c: Buffer) => {
+            rawSize += c.length;
+            if (rawSize > maxBytes) fail('body_too_large');
+          });
+          decoder.on('error', () => finish(() => reject(new SafeFetchError('connection_failed'))));
+        }
+        source.on('data', (c: Buffer) => {
           size += c.length;
           if (size > maxBytes) return fail('body_too_large');
           chunks.push(c);
         });
-        res.on('end', () => finish(() => resolve({ status, headers: rh, body: Buffer.concat(chunks) })));
+        source.on('end', () => finish(() => resolve({ status, headers: rh, body: Buffer.concat(chunks) })));
         res.on('error', () => finish(() => reject(signal.aborted ? new SafeFetchError('timeout') : new SafeFetchError('connection_failed'))));
         res.on('aborted', () => finish(() => reject(new SafeFetchError('connection_failed'))));
       });

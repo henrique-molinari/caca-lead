@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:https';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SafeFetchClient, SafeFetchError, type Resolver } from '../src/net/safe-fetch.js';
 import { generateTestCert, type TestCert } from './helpers/tls.js';
@@ -271,12 +272,48 @@ describe('SafeFetchClient: resposta', () => {
     );
   });
 
-  it('recusa corpo com content-encoding', async () => {
+  it('anuncia só gzip e deflate e decodifica gzip e deflate', async () => {
+    const text = '<p>olá '.concat('mundo '.repeat(50), '</p>');
     handlers.set('/gz', (_q, res) => {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+      res.end(gzipSync(text));
+    });
+    handlers.set('/df', (_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'deflate' });
+      res.end(deflateSync(text));
+    });
+    expect((await client().fetch('https://site.example.test/gz', { kind: 'page' })).text()).toBe(text);
+    expect((await client().fetch('https://site.example.test/df', { kind: 'page' })).text()).toBe(text);
+    expect(hits.find((h) => h.path === '/gz')?.headers['accept-encoding']).toBe('gzip, deflate');
+  });
+
+  it('zip bomb: o limite vale DEPOIS da descompressão (corpo pequeno que expande demais é recusado)', async () => {
+    handlers.set('/bomb', (_q, res) => {
+      const bomb = gzipSync(Buffer.alloc(20 * 1024 * 1024, 0x61));
+      expect(bomb.length).toBeLessThan(100_000);
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': String(bomb.length) });
+      res.end(bomb);
+    });
+    await expectCode(client({ maxBodyBytes: 1024 * 1024 }).fetch('https://site.example.test/bomb', { kind: 'page' }), 'body_too_large');
+    await expectCode(client().fetch('https://site.example.test/bomb', { kind: 'page', maxBodyBytes: 5000 }), 'body_too_large');
+  });
+
+  it('gzip corrompido falha como connection_failed; codificações não suportadas continuam recusadas', async () => {
+    handlers.set('/bad', (_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+      res.end('isto não é gzip');
+    });
+    handlers.set('/br', (_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'br' });
       res.end('xx');
     });
-    await expectCode(client().fetch('https://site.example.test/gz', { kind: 'page' }), 'content_encoding_not_supported');
+    handlers.set('/stack', (_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip, gzip' });
+      res.end('xx');
+    });
+    await expectCode(client().fetch('https://site.example.test/bad', { kind: 'page' }), 'connection_failed');
+    await expectCode(client().fetch('https://site.example.test/br', { kind: 'page' }), 'content_encoding_not_supported');
+    await expectCode(client().fetch('https://site.example.test/stack', { kind: 'page' }), 'content_encoding_not_supported');
   });
 });
 
