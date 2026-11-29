@@ -16,4 +16,14 @@
 6. CI: apenas `security.yml` do kit (ações já fixadas). Não adicionei workflow de testes para não introduzir ação não fixada.
 
 ## Fases
-- [x] 0 Preparação (PR-001)
+- [x] 0 Preparação (PR-001, APROVADO, mergeado)
+- [x] 1 Fundação (PR-002; v1 REPROVADO por bypass de /api codificado S-01, corrigido; v2 APROVADO, mergeado)
+- [x] 2A Motor núcleo (PR-003; 3 reprovações, v4 APROVADO com riscos R1-R3, mergeado)
+- [ ] 2B Orquestração, exportação, smoke, demo
+- [ ] 3 Interface (PR-004)
+- [ ] 4 Auditoria
+- [ ] 5 README
+
+7. Isolamento por worktree do Claude Code falhou (caminho com acento): agentes rodam em sequência na mesma árvore.
+8. Subagentes `.claude/agents` não carregados na sessão: usados subagentes genéricos com as mesmas instruções (modelos sonnet/opus).
+9. vitest no Git Bash exige `cd` com letra de drive maiúscula; usar PowerShell.
