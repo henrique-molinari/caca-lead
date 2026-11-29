@@ -43,10 +43,18 @@ const CONTACT_PATHS = ['/contact', '/contato', '/about', '/sobre'];
 
 /** Redes, agregadores e hospedagens de código não são "site profissional" do lead. */
 const NOT_PROFESSIONAL_HOSTS = [
+  // código, redes e agregadores
   'github.com', 'gist.github.com', 'githubusercontent.com', 'gitlab.com', 'bitbucket.org', 'linkedin.com', 'twitter.com', 'x.com',
   'facebook.com', 'instagram.com', 'tiktok.com', 'youtube.com', 'reddit.com', 'news.ycombinator.com', 'ycombinator.com',
-  'stackoverflow.com', 'stackexchange.com', 'medium.com', 'dev.to', 'wikipedia.org', 'google.com', 'linktr.ee', 't.me', 'discord.com',
+  'stackoverflow.com', 'stackexchange.com', 'wikipedia.org', 'google.com', 't.me', 'discord.com', 'bsky.app', 'threads.net',
+  // perfis e bio-links
+  'about.me', 'linktr.ee', 'bio.link', 'beacons.ai', 'carrd.co', 'read.cv', 'gravatar.com',
+  // blogs e páginas pessoais em plataformas compartilhadas
+  'medium.com', 'dev.to', 'substack.com', 'wordpress.com', 'blogspot.com', 'blogger.com', 'tumblr.com', 'hashnode.dev', 'hashnode.com',
+  'github.io', 'gitlab.io', 'notion.site', 'wixsite.com', 'weebly.com', 'sites.google.com', 'ghost.io', 'bearblog.dev', 'mataroa.blog',
+  'hackmd.io', 'codepen.io', 'replit.app', 'glitch.me',
 ];
+const NOT_PROFESSIONAL_PREFIX = ['mastodon.', 'fosstodon.', 'hachyderm.', 'mstdn.', 'pixelfed.', 'misskey.'];
 
 const ORG_TYPES = new Set([
   'organization', 'corporation', 'localbusiness', 'professionalservice', 'store', 'ngo', 'educationalorganization',
@@ -56,7 +64,7 @@ const ORG_TYPES = new Set([
 const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
 function isBlockedHost(host: string): boolean {
-  return NOT_PROFESSIONAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  return NOT_PROFESSIONAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) || NOT_PROFESSIONAL_PREFIX.some((p) => host.startsWith(p));
 }
 
 function clean(s: string, max: number): string {

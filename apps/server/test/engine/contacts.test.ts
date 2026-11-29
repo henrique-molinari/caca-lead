@@ -28,7 +28,7 @@ describe('contacts: sem fonte válida, vazio', () => {
     const links = ['https://github.com/fulana', 'https://www.linkedin.com/in/fulana', 'https://twitter.com/fulana', 'https://news.ycombinator.com/user?id=x', 'https://fulana.github.io/'];
     const r = await extractContacts({ kind: 'pessoa', siteLinks: links.map((url) => ({ url, origin: 'perfil' as const })) }, { http });
     expect(r.email).toBe('');
-    expect(http.calls.filter((c) => !c.url.includes('fulana.github.io'))).toHaveLength(0);
+    expect(http.calls).toHaveLength(0);
   });
 
   it('link http (não https) é recusado sem buscar', async () => {
@@ -120,9 +120,21 @@ describe('contacts: extração por código no site ligado à fonte', () => {
       `${SITE}/`,
       reply(page(ld({ '@type': 'Person', name: 'Fulana', address: { '@type': 'PostalAddress', streetAddress: 'Rua da Casa, 1' }, email: 'fulana@studio.example.com' }))),
     );
-    const r = await extractContacts({ kind: 'pessoa', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }] }, { http });
+    const r = await extractContacts({ kind: 'pessoa', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }], leadIdentity: { names: ['Fulana'] } }, { http });
     expect(r.address).toBe('');
     expect(r.email).toBe('fulana@studio.example.com');
+  });
+
+  it('Person só vale se for o próprio lead (nome ou sameAs do perfil); outro Person e `author` são ignorados', async () => {
+    const person = (name: string, extra: object = {}) => reply(page(ld({ '@type': 'Person', name, email: 'pessoa@studio.example.com', telephone: '+55 11 4000-2222', ...extra })));
+    const run = (html: ReturnType<typeof person>, identity?: { names: string[]; profileUrls?: string[] }) =>
+      extractContacts({ kind: 'pessoa', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }], ...(identity ? { leadIdentity: identity } : {}) }, { http: new FakeHttp().set(`${SITE}/`, html) });
+    expect((await run(person('Fulana'))).email).toBe('');
+    expect((await run(person('Beltrana'), { names: ['Fulana'] })).email).toBe('');
+    expect((await run(person('Fulana'), { names: ['fulana'] })).email).toBe('pessoa@studio.example.com');
+    expect((await run(person('Outro Nome', { sameAs: ['https://github.com/fulana-teste'] }), { names: ['x'], profileUrls: ['https://github.com/fulana-teste'] })).email).toBe('pessoa@studio.example.com');
+    const article = reply(page(ld({ '@type': 'Article', author: { '@type': 'Person', name: 'Fulana', email: 'autor@studio.example.com' } })));
+    expect((await run(article, { names: ['Fulana'] })).email).toBe('');
   });
 
   it('fórmula/injeção em valores é preservada como texto (a neutralização é na exportação)', async () => {
@@ -147,6 +159,33 @@ describe('contacts: extração por código no site ligado à fonte', () => {
     const http = new FakeHttp().set(`${SITE}/`, { error: new SafeFetchError('robots_disallowed') });
     const r = await extractContacts({ kind: 'organizacao', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }] }, { http });
     expect(r.email).toBe('');
+  });
+});
+
+describe('contacts: link do post e hosts não profissionais', () => {
+  it('link de post para terceiro (ex.: fornecedor citado) não é site do lead', async () => {
+    const http = new FakeHttp().set('https://fornecedor.example.net/', reply(page('<a href="mailto:vendas@fornecedor.example.net">v</a>')));
+    const r = await extractContacts({ kind: 'pessoa', siteLinks: [{ url: 'https://fornecedor.example.net/', origin: 'post' }] }, { http });
+    expect(r.email).toBe('');
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it('link do post só vale se o domínio for o org_domain confirmado por código', async () => {
+    const http = new FakeHttp().set(`${SITE}/`, reply(page('<a href="mailto:oi@studio.example.com">m</a>')));
+    const ok = await extractContacts({ kind: 'organizacao', siteLinks: [{ url: `${SITE}/`, origin: 'post' }], confirmedOrgDomain: 'studio.example.com' }, { http });
+    expect(ok.email).toBe('oi@studio.example.com');
+    const other = await extractContacts({ kind: 'organizacao', siteLinks: [{ url: 'https://outro.example.net/', origin: 'post' }], confirmedOrgDomain: 'studio.example.com' }, { http: new FakeHttp() });
+    expect(other.email).toBe('');
+  });
+
+  it.each([
+    'https://fulana.substack.com/', 'https://fulana.wordpress.com/', 'https://fulana.blogspot.com/', 'https://fulana.gitlab.io/', 'https://bsky.app/profile/fulana',
+    'https://mastodon.social/@fulana', 'https://fulana.hashnode.dev/', 'https://about.me/fulana', 'https://medium.com/@fulana', 'https://dev.to/fulana',
+    'https://linktr.ee/fulana', 'https://fulana.github.io/', 'https://fulana.tumblr.com/', 'https://fulana.notion.site/',
+  ])('%s não é site profissional próprio', async (url) => {
+    const http = new FakeHttp();
+    await extractContacts({ kind: 'pessoa', siteLinks: [{ url, origin: 'perfil' }] }, { http });
+    expect(http.calls).toHaveLength(0);
   });
 });
 
