@@ -100,7 +100,7 @@ describe('verifyCandidate (página, via safe-fetch kind page)', () => {
     sourceType: 'page',
   };
   const page = `<html><head><script>var x = "carlos_ficticio looking for a way to automate our invoice export"</script></head>
-    <body><time datetime="2026-09-15T08:00:00Z">set</time><p>Posted by <span class="comment-author">Carlos_Ficticio</span></p>
+    <body><time datetime="2026-09-15T08:00:00Z">set</time><p>Posted by <span class="author">Carlos_Ficticio</span></p>
     <p>I am looking   for a way to automate
     our invoice export.</p></body></html>`;
 
@@ -149,5 +149,70 @@ describe('groundSignals', () => {
       text,
     );
     expect(out).toEqual([{ kind: 'dor', quote: 'every friday exporting invoices' }]);
+  });
+});
+
+describe('verifyCandidate (página): autoria no mesmo escopo do trecho', () => {
+  const url = 'https://blog.example.com/p';
+  const ARTICLE = 'Estamos procurando uma ferramenta para gerar relatórios automaticamente.';
+  const web = (username: string, quote: string): RawCandidate => ({ platform: 'web', username, postUrl: url, evidenceQuote: quote, sourceType: 'page' });
+  const check = (html: string, username: string, quote: string) =>
+    verifyCandidate(web(username, quote), { connectors: {}, ctx: ctxWith(new FakeHttp().set(url, reply(html))) });
+
+  it('comentarista não vira autor do trecho do artigo (PoC do revisor)', async () => {
+    const html = `<html><body><article><p>${ARTICLE}</p></article>
+      <div class="comment"><span class="comment-author">mallory</span><p>legal</p></div></body></html>`;
+    expect(await check(html, 'mallory', ARTICLE)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('variante: marcador de comentário solto, sem contêiner, também não vale para o artigo', async () => {
+    const html = `<body><article><p>${ARTICLE}</p></article><span class="comment-author">mallory</span><p>legal</p></body>`;
+    expect(await check(html, 'mallory', ARTICLE)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('variante: comentário aninhado dentro do <main> com o artigo', async () => {
+    const html = `<main><article><p>${ARTICLE}</p></article><section id="comments"><div class="comment"><a class="username">mallory</a></div></section></main>`;
+    expect(await check(html, 'mallory', ARTICLE)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('o autor do próprio comentário vale para o trecho dentro do seu comentário', async () => {
+    const html = `<article><span class="author">ana_blog</span><p>outro texto do artigo</p></article>
+      <div class="comment"><span class="comment-author">mallory</span><p>Estamos procurando uma ferramenta para gerar relatórios</p></div>`;
+    const r = await check(html, 'mallory', 'Estamos procurando uma ferramenta para gerar relatórios');
+    expect(r.ok).toBe(true);
+    expect((await check(html, 'ana_blog', 'Estamos procurando uma ferramenta para gerar relatórios')).ok).toBe(false);
+  });
+
+  it('artigo com autor único confirma o autor, mesmo com comentários de outros', async () => {
+    const html = `<article><span class="byline">por Ana_Blog</span><p>${ARTICLE}</p></article><div class="comment"><span class="comment-author">mallory</span></div>`;
+    expect((await check(html, 'ana_blog', ARTICLE)).ok).toBe(true);
+  });
+
+  it('mais de um autor distinto no escopo: recusa', async () => {
+    const html = `<article><span class="author">ana_blog</span><span class="author">bruno_blog</span><p>${ARTICLE}</p></article>`;
+    expect(await check(html, 'ana_blog', ARTICLE)).toEqual({ ok: false, reason: 'autor_ausente' });
+    const root = `<div class="author">ana_blog</div><p>${ARTICLE}</p><aside class="author">bruno_blog</aside>`;
+    expect(await check(root, 'ana_blog', ARTICLE)).toEqual({ ok: false, reason: 'autor_ausente' });
+  });
+
+  it('autor por meta author vale como autor único da página', async () => {
+    const html = `<html><head><meta name="author" content="Ana_Blog"></head><body><p>${ARTICLE}</p></body></html>`;
+    expect((await check(html, 'ana_blog', ARTICLE)).ok).toBe(true);
+  });
+
+  it.each([
+    ['conteúdo escondido (display:none)', `<span class="author">ana_blog</span><div style="display:none">texto escondido que ninguem ve na pagina</div>`],
+    ['atributo hidden', `<span class="author">ana_blog</span><div hidden>texto escondido que ninguem ve na pagina</div>`],
+    ['<style>', `<span class="author">ana_blog</span><style>/* texto escondido que ninguem ve na pagina */</style>`],
+    ['<title>', `<head><title>texto escondido que ninguem ve na pagina</title></head><span class="author">ana_blog</span>`],
+    ['comentário HTML', `<span class="author">ana_blog</span><!-- texto escondido que ninguem ve na pagina -->`],
+  ])('evidência em %s não conta', async (_n, html) => {
+    expect(await check(html, 'ana_blog', 'texto escondido que ninguem ve na pagina')).toEqual({ ok: false, reason: 'trecho_ausente' });
+  });
+
+  it('homógrafos cirílicos: autor e trecho com letra trocada não casam', async () => {
+    const html = `<article><span class="author">maria_teste</span><p>${ARTICLE}</p></article>`;
+    expect((await check(html, 'mаria_teste', ARTICLE)).ok).toBe(false); // "а" cirílico
+    expect(await check(html, 'maria_teste', ARTICLE.replace('ferramenta', 'ferrаmenta'))).toEqual({ ok: false, reason: 'trecho_ausente' });
   });
 });

@@ -8,7 +8,7 @@
  */
 import { DATE_UNAVAILABLE } from '@caca-lead/shared';
 import { MIN_SIGNAL_QUOTE, type Signal } from './scoring.js';
-import { decodeEntities, extractJsonLd, htmlToText, normalizeText } from './text.js';
+import { extractJsonLd, htmlToText, isHidden, normalizeText, parseHtml, visibleText, walkElements, type HtmlElement } from './text.js';
 import type { ConnectorContext, DiscardReason, OriginalItem, Platform, RawCandidate, SourceConnector, SourceType } from './types.js';
 
 export const MIN_EVIDENCE_QUOTE = 20;
@@ -61,25 +61,98 @@ function pageDate(html: string): string | undefined {
   return undefined;
 }
 
-/** Autores declarados na estrutura da página: meta author, JSON-LD author e elementos marcados como autor. */
-export function pageAuthors(html: string): string[] {
-  const out: string[] = [];
-  const clean = html.replace(/<!--[\s\S]*?-->/g, ' ');
-  for (const m of clean.matchAll(/<meta\b[^>]*\bname\s*=\s*["']author["'][^>]*\bcontent\s*=\s*["']([^"']+)["']/gi)) out.push(decodeEntities(m[1] ?? ''));
-  for (const m of clean.matchAll(/<([a-z0-9]+)\b[^>]*\b(?:class|itemprop|rel|data-author|id)\s*=\s*["'][^"']*\b(?:author|byline|username|poster|vcard)\b[^"']*["'][^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
-    out.push(htmlToText(m[2] ?? ''));
+const AUTHOR_MARK = /(?:^|[\s_-])(author|byline|username|poster|vcard)(?:$|[\s_-])/i;
+const COMMENT_MARK = /(?:^|[\s_-])(comments?|replies|reply|respond|responses?|discussion|reviews?|answers?)(?:$|[\s_-])/i;
+
+function markAttrs(el: HtmlElement): string[] {
+  return ['class', 'itemprop', 'rel', 'data-author', 'id', 'itemtype'].map((k) => el.attrs[k] ?? '').filter(Boolean);
+}
+const isAuthorMarker = (el: HtmlElement): boolean => markAttrs(el).some((v) => AUTHOR_MARK.test(v));
+const isCommentish = (el: HtmlElement): boolean => markAttrs(el).some((v) => COMMENT_MARK.test(v));
+
+function cleanAuthor(raw: string): string {
+  return normalizeText(raw).replace(/^(?:by|por)\s+/i, '');
+}
+
+interface Marker {
+  el: HtmlElement;
+  name: string;
+  /** Contêiner de comentário ao qual a autoria pertence (null = autoria do documento/artigo). */
+  scope: HtmlElement | null;
+}
+
+function containsEl(anc: HtmlElement, el: HtmlElement): boolean {
+  for (let n: HtmlElement | null = el; n; n = n.parent) if (n === anc) return true;
+  return false;
+}
+
+/** Elementos mais profundos cujo texto visível contém o trecho. */
+function deepestContaining(el: HtmlElement, quote: string, out: HtmlElement[]): void {
+  let found = false;
+  for (const c of el.children) {
+    if (typeof c === 'string' || isHidden(c)) continue;
+    if (normalizeText(visibleText(c)).includes(quote)) {
+      found = true;
+      deepestContaining(c, quote, out);
+    }
   }
+  if (!found) out.push(el);
+}
+
+/**
+ * Autoria no MESMO escopo do trecho. O trecho precisa estar dentro de um contêiner que tenha
+ * exatamente um autor distinto (o lead). Marcadores de autoria dentro de comentários só contam
+ * para trechos dentro do mesmo comentário; no nível do documento exige-se autor único (meta
+ * author, JSON-LD e marcadores fora de comentários). Devolve o nome do autor na fonte, ou null.
+ */
+export function authorOfQuote(html: string, username: string, quote: string): string | null {
+  const wanted = normUser(username);
+  const root = parseHtml(html);
+  const markers: Marker[] = [];
+  walkElements(root, (el) => {
+    if (isHidden(el)) return false;
+    if (isAuthorMarker(el)) {
+      const name = cleanAuthor(visibleText(el));
+      if (name && name.length <= 200) {
+        let scope: HtmlElement | null = null;
+        for (let n = el.parent; n && !scope; n = n.parent) if (isCommentish(n)) scope = n;
+        // marcador de comentário sem contêiner: nunca vale para trecho fora dele
+        if (!scope && isCommentish(el)) scope = el;
+        markers.push({ el, name, scope });
+      }
+    }
+    return true;
+  });
+  const virtual: string[] = [];
+  walkElements(root, (el) => {
+    if (el.tag === 'meta' && (el.attrs['name'] ?? '').toLowerCase() === 'author' && el.attrs['content']) virtual.push(cleanAuthor(el.attrs['content']));
+    return true;
+  });
   for (const block of extractJsonLd(html)) {
-    const nodes = Array.isArray(block) ? block : [block];
-    for (const n of nodes) {
+    for (const n of Array.isArray(block) ? block : [block]) {
       const a = (n as { author?: unknown } | null)?.author;
       for (const x of Array.isArray(a) ? a : [a]) {
-        if (typeof x === 'string') out.push(x);
-        else if (x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string') out.push((x as { name: string }).name);
+        if (typeof x === 'string') virtual.push(cleanAuthor(x));
+        else if (x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string') virtual.push(cleanAuthor((x as { name: string }).name));
       }
     }
   }
-  return out.map((a) => normalizeText(a).replace(/^by\s+/i, '')).filter((a) => a.length > 0 && a.length <= 200);
+
+  const targets: HtmlElement[] = [];
+  deepestContaining(root, quote, targets);
+  for (const q of targets) {
+    const valid = markers.filter((m) => !containsEl(m.el, q) && (m.scope === null || containsEl(m.scope, q)));
+    for (let anc: HtmlElement | null = q; anc; anc = anc.parent) {
+      const isRoot = anc.tag === '#root';
+      const here = valid.filter((m) => containsEl(anc as HtmlElement, m.el));
+      const names = [...here.map((m) => m.name), ...(isRoot ? virtual : [])];
+      if (names.length === 0) continue;
+      const distinct = new Set(names.map(normUser));
+      if (distinct.size === 1 && distinct.has(wanted)) return names[0] ?? null;
+      break;
+    }
+  }
+  return null;
 }
 
 async function fetchPageOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {
@@ -88,10 +161,9 @@ async function fetchPageOriginal(c: RawCandidate, ctx: ConnectorContext): Promis
   const html = r.text();
   const publishedAt = pageDate(html);
   const text = htmlToText(html);
-  // Em página, citar o nome no texto não basta (um texto hostil pode nomear qualquer um):
-  // o autor precisa estar numa marcação de autoria da página (meta author, JSON-LD, class/itemprop author).
-  const wanted = normUser(c.username);
-  const author = pageAuthors(html).some((a) => normUser(a) === wanted) ? c.username : '';
+  // Em página, citar o nome no texto não basta: o autor precisa constar numa marcação de autoria
+  // do MESMO escopo do trecho (ver authorOfQuote).
+  const author = authorOfQuote(html, c.username, normalizeText(c.evidenceQuote)) ?? '';
   return { author, text, ...(publishedAt ? { publishedAt } : {}), url: r.url };
 }
 
