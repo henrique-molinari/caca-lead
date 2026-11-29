@@ -26,7 +26,7 @@ gitleaks git --redact ; osv-scanner scan source -r . ; npm audit
 
 ## 5. Comandos executados e saída resumida real
 - `npm run typecheck`: sem erros. `npm run lint`: sem erros.
-- `npm test`: 14 arquivos, 366 testes passando (após as correções da v1).
+- `npm test`: 14 arquivos, 407 testes passando (após as correções da v2).
 - Semgrep (p/default + .semgrep, `--error --metrics=off`, arquivos versionados): 0 achados (74 alvos). Gitleaks: no leaks found (24 commits). OSV-Scanner: No issues found. `npm audit`: 0 vulnerabilidades.
 
 ## 6. Checklist de aceite (guia, seção 4.1)
@@ -62,7 +62,12 @@ gitleaks git --redact ; osv-scanner scan source -r . ; npm audit
 - S7 BAIXA (verify): `verified.username` é o autor como consta na fonte.
 - T1 MÉDIA: testes de multiautor/comentários, conteúdo escondido, `<style>`, `<title>`, comentário HTML, homógrafos cirílicos e link de post para terceiro.
 - Adicional: safe-fetch decodifica gzip/deflate (limite antes e depois da descompressão, teste de zip bomb); teste antigo de `content-encoding` atualizado (gzip agora é aceito; br e encadeados continuam recusados).
-v2: (pendente de nova revisão)
+**v2: REPROVADO.** Achados e correções:
+- S1 ALTA (verify): meta author/JSON-LD cobria trecho em comentário. Agora trecho dentro de contêiner de comentário/resposta/avaliação (class, id ou itemprop com comment, reply, response, discussion, answer, review), `<aside>`, `<footer>`, `<form>` ou `<nav>` só vale com marcador de autoria do PRÓPRIO contêiner; autoria de documento só cobre trecho em `<article>`, `[itemprop=articleBody]` ou `<main>`, com autor único; `<img alt>` não é texto nem autoria.
+- S2 MÉDIA (text): também ocultos: classes hidden, sr-only, visually-hidden, d-none, invisible, screen-reader-text, offscreen e similares; `<details>` fechado (exceto summary); offsets/text-indent muito negativos, font-size:0, opacity:0, clip; regras de `<style>` por classe, id, tag ou tag.classe são aplicadas; regra de ocultação complexa ou em @media descarta a página inteira.
+- N1 MÉDIA (verify): índice de texto por nó calculado uma vez; páginas com mais de 64 níveis ou 50 mil nós são descartadas; teste de ~1 MB processa em menos de 1 s.
+- T1: contato de pessoa física nunca devolve endereço (só quando o lead é a organização).
+v3: (pendente de nova revisão)
 
 ## 10. Status
 Rascunho

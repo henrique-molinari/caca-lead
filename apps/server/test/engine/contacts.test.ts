@@ -162,6 +162,22 @@ describe('contacts: extração por código no site ligado à fonte', () => {
   });
 });
 
+describe('contacts: endereço só quando o lead é a organização', () => {
+  const biz = ld({ '@type': 'LocalBusiness', name: 'Estúdio', email: 'oi@studio.example.com', address: { '@type': 'PostalAddress', streetAddress: 'Rua X, 1', addressLocality: 'Recife' } });
+  it('pessoa física: nunca devolve endereço (pode ser residencial), mesmo em LocalBusiness', async () => {
+    const http = new FakeHttp().set(`${SITE}/`, reply(page(biz)));
+    const r = await extractContacts({ kind: 'pessoa', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }] }, { http });
+    expect(r.address).toBe('');
+    expect(r.location).toBe('');
+    expect(r.contactSources.some((c) => c.field === 'address')).toBe(false);
+  });
+  it('organização: devolve o endereço comercial publicado', async () => {
+    const http = new FakeHttp().set(`${SITE}/`, reply(page(biz)));
+    const r = await extractContacts({ kind: 'organizacao', siteLinks: [{ url: `${SITE}/`, origin: 'perfil' }] }, { http });
+    expect(r.address).toBe('Rua X, 1, Recife');
+  });
+});
+
 describe('contacts: link do post e hosts não profissionais', () => {
   it('link de post para terceiro (ex.: fornecedor citado) não é site do lead', async () => {
     const http = new FakeHttp().set('https://fornecedor.example.net/', reply(page('<a href="mailto:vendas@fornecedor.example.net">v</a>')));

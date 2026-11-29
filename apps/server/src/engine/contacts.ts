@@ -230,7 +230,7 @@ export async function extractContacts(input: ContactInput, deps: { http: HttpCli
     const host = hostOf(site) ?? '';
     const pages = [site, ...CONTACT_PATHS.map((p) => origin + p)];
     for (const url of [...new Set(pages)]) {
-      if (result.email && result.phone && result.address) break;
+      if (result.email && result.phone && (result.address || input.kind !== 'organizacao')) break;
       let html: string;
       try {
         const r = await deps.http.fetch(url, { kind: 'page' });
@@ -249,7 +249,8 @@ export async function extractContacts(input: ContactInput, deps: { http: HttpCli
       };
       take('email', f.email);
       take('phone', f.phone);
-      take('address', f.address);
+      // endereço só quando o lead é a organização (o site é dela); pessoa física: possível endereço residencial
+      if (input.kind === 'organizacao') take('address', f.address);
       if (f.locality && !locality) locality = f.locality;
     }
   }
