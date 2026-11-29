@@ -38,6 +38,7 @@ describe('verifyCandidate (fonte via API oficial)', () => {
     const r = await run(cand, original);
     expect(r.ok).toBe(true);
     if (r.ok) {
+      expect(r.verified.username).toBe('Maria_Teste'); // autor como consta na fonte, não o proposto
       expect(r.verified.postUrl).toBe(cand.postUrl);
       expect(r.verified.sourceType).toBe('comment');
       expect(r.verified.postDate).toBe('2026-10-01');

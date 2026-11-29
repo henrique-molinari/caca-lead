@@ -192,7 +192,7 @@ export async function verifyCandidate(c: RawCandidate, deps: VerifyDeps): Promis
     originalText: text,
     verified: {
       platform: c.platform,
-      username: c.username,
+      username: normalizeText(original.author),
       postUrl: c.postUrl,
       evidenceQuote: quote,
       sourceType: c.sourceType,
