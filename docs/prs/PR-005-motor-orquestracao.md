@@ -63,3 +63,8 @@ npm run smoke -- https://github.com/dono/repo   # SOMENTE o dono, com .env real
 
 ## 10. Status
 Rascunho
+
+### Parecer final (revisor-seguranca, modelo opus)
+APROVADO em e02ec40 com uma ressalva MÉDIA (O1 residual: max_uses por turno de pause_turn), corrigida em 6c0084d com teste do PoC (limite 3 => nunca 4). Mutantes: o revisor reverteu 7 correções numa cópia e cada uma quebrou o teste correspondente. O delta 6c0084d foi conferido por testes (502 passando) e será reexaminado na auditoria da fase 4.
+Risco registrado (BAIXA): a reserva de tokens cobre só `max_tokens`; tokens de entrada de chamadas simultâneas podem exceder o teto.
+Status: Mergeado em development.
