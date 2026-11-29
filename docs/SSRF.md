@@ -19,4 +19,4 @@ Proteções, em ordem:
 7. `robots.txt` (somente `kind: 'page'`): buscado pelo mesmo cliente, em cache por origem (1 h; 5 min quando falha). Grupo `CacaLead` ou `*`; maior correspondência vence; suporta `*` e `$`. 404/410 = permitido; 2xx que não é `text/plain` = sem regras; 401/403/5xx/timeout/erro = **não permitido**.
 
 ## Testes
-`apps/server/test/ip.test.ts` (tabela de IPs) e `apps/server/test/safe-fetch.test.ts` (servidor HTTPS local com certificado autoassinado sintético gerado com `openssl` no teste, aceito só via opção `ca` do cliente de teste; nunca há `rejectUnauthorized: false`). Os parâmetros `ca`, `dial` e `allowedPorts` existem só no construtor, para teste; a aplicação usa os padrões. Os testes exigem `openssl` no PATH.
+`apps/server/test/ip.test.ts` (tabela de IPs) e `apps/server/test/safe-fetch.test.ts` (servidor HTTPS local com certificado autoassinado sintético gerado em memória com node:crypto (EC P-256, DER montado no teste), aceito só via opção `ca` do cliente de teste; nunca há `rejectUnauthorized: false`). Os parâmetros `ca`, `dial` e `allowedPorts` existem só no construtor, para teste; a aplicação usa os padrões.
