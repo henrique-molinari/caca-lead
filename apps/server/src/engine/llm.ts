@@ -34,6 +34,8 @@ export const ProductProfileSchema = z
   .strict();
 export type ProductProfile = z.infer<typeof ProductProfileSchema>;
 
+export type QueryFocus = 'principal' | 'sinonimos' | 'adjacente';
+
 export const ANGLES = ['demanda', 'dor', 'gambiarra', 'troca', 'momento'] as const;
 export type Angle = (typeof ANGLES)[number];
 
@@ -88,7 +90,15 @@ export interface AssessItem {
 
 export interface LlmClient {
   buildProfile(input: { sourceKind: 'github' | 'site'; sourceUrl: string; content: string }): Promise<ProductProfile>;
-  proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[] }): Promise<ProposedQuery[]>;
+  proposeQueries(input: {
+    profile: ProductProfile;
+    count: number;
+    angles?: readonly Angle[];
+    /** Rodadas sucessivas: público principal, sinônimos/variações de termos, ou público adjacente. */
+    focus?: QueryFocus;
+    /** Consultas já usadas (para não repetir). */
+    avoid?: readonly string[];
+  }): Promise<ProposedQuery[]>;
   extractSignals(input: { profile: ProductProfile; items: readonly AssessItem[] }): Promise<SignalAssessment[]>;
   /** Candidatos do web search: ainda precisam ser verificados em código. */
   searchWeb(input: { query: string; maxUses: number }): Promise<WebCandidate[]>;
@@ -247,11 +257,17 @@ export class AnthropicLlmClient implements LlmClient {
     );
   }
 
-  async proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[] }): Promise<ProposedQuery[]> {
+  async proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[]; focus?: QueryFocus; avoid?: readonly string[] }): Promise<ProposedQuery[]> {
     const angles = input.angles ?? ANGLES;
+    const focus: Record<QueryFocus, string> = {
+      principal: 'Foque no público principal (icpPrincipal).',
+      sinonimos: 'Use sinônimos, jargões e formulações alternativas que pessoas reais usariam; evite repetir as consultas já usadas.',
+      adjacente: 'Foque no público adjacente (icpAdjacente), se existir; senão, em variações do principal.',
+    };
     const out = await this.#json(
-      `Proponha até ${Math.max(1, Math.min(60, Math.floor(input.count)))} consultas de busca, em português e inglês, para achar pessoas que demonstraram publicamente precisar deste produto. Ângulos permitidos: ${angles.join(', ')}. Esquema: {"queries":[{"text","angle","language":"pt"|"en"}]}`,
-      (d) => wrapUntrusted('perfil-do-produto', JSON.stringify(input.profile), d),
+      `Proponha até ${Math.max(1, Math.min(60, Math.floor(input.count)))} consultas de busca curtas, em português e inglês, para achar pessoas que demonstraram publicamente precisar deste produto. Ângulos permitidos: ${angles.join(', ')}. ${focus[input.focus ?? 'principal']} Esquema: {"queries":[{"text","angle","language":"pt"|"en"}]}`,
+      (d) =>
+        [wrapUntrusted('perfil-do-produto', JSON.stringify(input.profile), d), ...(input.avoid && input.avoid.length > 0 ? [wrapUntrusted('consultas-ja-usadas', input.avoid.slice(0, 80).join('\n'), d)] : [])].join('\n'),
       this.#out.queries,
       QueriesOutput,
     );
