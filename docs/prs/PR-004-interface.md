@@ -1,0 +1,61 @@
+# PR-004: feat(web): interface React em português
+
+## 1. Branch e base
+- Branch: `feat/interface` (criada a partir de `development`)
+- Base: `development`
+
+## 2. O quê e por quê
+Fase 3: interface React + Vite para o fluxo completo (login, URL única, progresso ao vivo por SSE, tabela de leads, exportação, apagar busca), em português do Brasil, responsiva e acessível por teclado, servida pelo próprio servidor a partir de `apps/web/dist`.
+
+## 3. Mudanças
+- `apps/web/src/api.ts`: cliente tipado; toda resposta e todo evento SSE são validados com os esquemas de `@caca-lead/shared`; 401 (fora do login) volta ao login; erro de rede e resposta inesperada viram mensagens em português.
+- `apps/web/src/App.tsx` e componentes: Login (senha); formulário com um campo de URL e "Buscar leads"; painel de progresso (etapa, fontes consultadas, candidatos, verificados, tempo; `aria-live="polite"`; botão "Cancelar"; reconexão do SSE com aviso); resultado com total (incompleta mostra número real e motivo), tabela com as 7 colunas na ordem de `EXPORT_COLUMNS`, links "Exportar CSV"/"Exportar XLSX" (same-origin), "Apagar busca" com confirmação; avisos das fontes; aviso LGPD sempre visível; formulário discreto de supressão; faixa fixa "DADOS FICTÍCIOS" quando `demo=true`; retoma `GET /api/searches/current` ao abrir.
+- Estados de carregando, vazio e erro em sessão, busca e leads. CSS próprio (`styles.css`), sem atributo `style`, sem fonte/CDN externos, contraste AA nos tokens claro/escuro, foco visível, link de pulo.
+- `apps/web/vite.config.ts` (build em `apps/web/dist`, proxy `/api` para 127.0.0.1:8787 com reescrita de Origin/Host no dev), `apps/web/tsconfig.json`.
+- Fora de `apps/web` (mínimo necessário, na raiz): `package.json` (`typecheck` inclui `apps/web`), `vitest.config.ts` (inclui `*.test.tsx` e JSX automático), `package-lock.json`, `docs/DEPENDENCIAS.md`.
+
+## 4. Como testar
+```
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+npm run demo            # imprime a senha da execução (dados fictícios)
+# abrir http://127.0.0.1:8787, entrar, buscar https://exemplo.invalid/produto e depois https://exemplo.invalid/pouco
+```
+Desenvolvimento com recarga: `npm run demo` e, em outro terminal, `npm run dev -w apps/web` (http://127.0.0.1:5173).
+
+## 5. Comandos executados e saída resumida real
+- `npm run typecheck`: sem erros (shared, server, web).
+- `npm run lint`: sem avisos.
+- `npm test`: 19 arquivos, 523 testes passando (21 novos em `apps/web/test/app.test.tsx`: login e senha errada, carregando/vazio/erro, URL inválida, faixa DADOS FICTÍCIOS, 401 volta ao login, SSE simulado com progresso/aviso/done, retomada e cancelamento, evento inválido ignorado e queda de conexão, tabela com 7 colunas na ordem, texto malicioso como texto, `javascript:`/`data:` sem link, `https` com `rel="noopener noreferrer"`, resposta com URL não-https rejeitada, resumo "incompleta" com motivo, links de exportação, apagar com confirmação, aviso LGPD, supressão, ordem de tabulação).
+- `npm run build`: `apps/web/dist` com `index.html`, 1 JS (328 kB, 99,75 kB gzip) e 1 CSS; sem script ou estilo inline.
+- Integração com `npm run demo` (porta 8799) e script HTTP/SSE descartável: `GET /` serve o front com CSP `default-src 'self'`; bundle JS servido; 401 sem login; senha errada 401; login; `session.demo=true`; busca `/produto` 202, SSE `progress`+`done`, 32 leads, `completed`, CSV (cabeçalho correto) e XLSX 200; DELETE 204; busca `/pouco` `incomplete` com 7 leads e motivo; suppress 200; logout 200. (Um "FALHA DELETE" do primeiro script foi artefato do script, que enviava `Content-Type: json` sem corpo; o front não envia, e DELETE sem esse cabeçalho devolveu 204.)
+- `semgrep scan --config p/default --config .semgrep --error --metrics=off apps packages`: sem achados (código de saída 0).
+- `gitleaks git --redact`: 63 commits, nenhum vazamento.
+- `osv-scanner scan source -r .`: No issues found (325 pacotes).
+- `npm audit`: 0 vulnerabilidades.
+
+## 6. Checklist de aceite (guia, seção 4.1)
+- [x] Autenticação e autorização: o front não decide nada; toda chamada usa o cookie de sessão e 401 volta ao login (testado).
+- [x] Esquema de entrada estrito e DTO de saída: respostas e eventos SSE validados com Zod do `shared`.
+- [x] Consulta parametrizada; saída codificada: N/A para SQL; React escapa o texto, sem `dangerouslySetInnerHTML`, `javascript:` não vira link (testado).
+- [x] Limite de requisições e de tamanho: N/A no cliente (limites no servidor); botões desabilitados durante envio e busca em andamento.
+- [x] Erro falha fechado: mensagens genéricas em português, sem stack; nenhuma chave ou segredo no cliente.
+- [x] Teste de permissão negada e de entrada inválida: 401, senha errada, URL inválida (400) e resposta fora do esquema.
+
+## 7. Segurança e dados pessoais
+- Superfície nova: apenas o front estático. CSP do servidor (`default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'`) respeitada: sem inline, sem CDN, sem fonte externa, `assetsInlineLimit: 0`.
+- Dados pessoais: só exibidos na tela a partir do servidor; nada em `localStorage`; fixtures dos testes são fictícias (`exemplo.invalid`).
+- Links externos só http(s), `target="_blank" rel="noopener noreferrer"`.
+- Dependências novas (11, versões exatas, motivo em `docs/DEPENDENCIAS.md`): react, react-dom, vite, @vitejs/plugin-react, @types/react, @types/react-dom, jsdom, @testing-library/{react,dom,user-event,jest-dom}. Nenhum segredo no diff.
+
+## 8. Riscos e NÃO VERIFICADO
+- NÃO VERIFICADO: renderização real em navegador (layout responsivo, contraste medido, foco visual, leitor de tela). Nenhuma ferramenta de navegador esteve disponível, então NÃO há capturas em `docs/img/`. Passos: `npm run build && npm run demo`, abrir o endereço impresso, entrar com a senha impressa, conferir faixa "DADOS FICTÍCIOS", progresso, tabela, exportações; navegar só com Tab/Enter; redimensionar para ~360 px; rodar Lighthouse/axe.
+- NÃO VERIFICADO: proxy de desenvolvimento do Vite (`npm run dev -w apps/web`) e `EventSource` em navegador real (os testes usam EventSource simulado; o SSE do servidor foi validado por HTTP).
+- A etapa (`phase`) é exibida como o servidor a envia (`produto`, `rodada N`, `concluindo` têm rótulo; outro texto aparece como texto puro).
+- Avisos das fontes só aparecem durante a sessão da página (não são persistidos pelo servidor); ao recarregar, somem.
+
+## 9. Parecer do revisor
+(pendente)
+
+## 10. Status
+Rascunho
