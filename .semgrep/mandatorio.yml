@@ -1,0 +1,52 @@
+# .semgrep/mandatorio.yml - regras locais complementares ao p/default
+rules:
+  - id: sql-por-concatenacao-js
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL montado com texto. Use parametros (INJ-01).
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$X}...`, ...)
+          - pattern: $DB.query("..." + $X, ...)
+          - pattern: $DB.$queryRawUnsafe(`...${$X}...`, ...)
+  - id: sql-por-fstring-python
+    languages: [python]
+    severity: ERROR
+    message: SQL montado com texto. Use parametros (INJ-01).
+    patterns:
+      - pattern-either:
+          - pattern: $C.execute(f"...", ...)
+          - pattern: $C.execute("..." % $X, ...)
+          - pattern: $C.execute("...".format(...), ...)
+          - pattern: $C.execute("..." + $X, ...)
+  - id: tls-desligado-js
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Verificacao TLS desligada (CRY-02).
+    pattern: "{..., rejectUnauthorized: false, ...}"
+  - id: tls-desligado-python
+    languages: [python]
+    severity: ERROR
+    message: Verificacao TLS desligada (CRY-02).
+    pattern: requests.$M(..., verify=False, ...)
+  - id: shell-true
+    languages: [python]
+    severity: ERROR
+    message: shell=True permite injecao de comando (INJ-03).
+    pattern: subprocess.$F(..., shell=True, ...)
+  - id: mass-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Corpo do pedido gravado direto (AUTHZ-03).
+    pattern-either:
+      - pattern: "$M.create({..., data: $REQ.body, ...})"
+      - pattern: "$M.update({..., data: $REQ.body, ...})"
+      - pattern: $M.create($REQ.body)
+  - id: html-sem-sanitizacao
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: HTML cru. Sanitize com DOMPurify ou renderize texto (WEB-01).
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: |
+          <$T dangerouslySetInnerHTML={...} />

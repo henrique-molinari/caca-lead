@@ -1,0 +1,19 @@
+# PROGRESS
+
+## Ambiente (registrado na fase 0)
+- Sistema: Windows 11 Pro (nativo; sem sandbox, ver SECURITY-EXCEPTIONS.md EXC-001). Shell: Git Bash/PowerShell.
+- Node v24.19.0, npm 11.17.0, Git 2.53.0, gh 2.100.0 (autenticado), Python 3.14.4.
+- Ferramentas instaladas por gerenciador oficial: ripgrep 16.0.0, gitleaks 8.30.1, osv-scanner 2.7.1 (winget); semgrep 1.187.0, zizmor 1.33.1, pre-commit 4.7.0 (pip).
+- Modo de permissão da sessão: não exposto ao agente; o `.claude/settings.json` mantém deny/ask e `disableBypassPermissionsMode`.
+- Entradas: kit e guia lidos (../kit-seguranca, seções 1, 4, 5, 8 e controles aplicáveis da 3). Repositório base clonado em pasta temporária (commit 2304f87…), lido por inteiro (rg ausente na hora; leitura manual + grep), sem instalar nem executar nada dele.
+
+## DECISÕES
+1. Pasta do projeto: `c:\desenvolvimento\caça-lead\caca-lead` (o kit está em `..\kit-seguranca`).
+2. Sem `origin` configurado: modo local (sem push, sem gh pr). PRs só em `docs/prs/`.
+3. Identidade Git: a global já configurada na máquina foi usada.
+4. pre-commit: hooks gitleaks/semgrep usam binários do sistema (o hook oficial do gitleaks compila Go).
+5. CODEOWNERS com `@henrique-molinari` (conta autenticada no gh).
+6. CI: apenas `security.yml` do kit (ações já fixadas). Não adicionei workflow de testes para não introduzir ação não fixada.
+
+## Fases
+- [x] 0 Preparação (PR-001)

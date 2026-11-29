@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Read(**/.env)", "Read(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)",
+      "Read(~/.aws/**)", "Read(~/.config/gcloud/**)", "Read(~/.ssh/**)",
+      "Bash(git push --force *)", "Bash(git push -f *)",
+      "Bash(rm -rf *)", "Bash(rm -fr *)"
+    ],
+    "ask": [
+      "Bash(git push *)", "Bash(gh *)", "Bash(aws *)", "Bash(gcloud *)",
+      "Bash(curl *)", "Bash(wget *)", "Bash(Invoke-WebRequest *)",
+      "Bash(docker push *)", "Bash(npm publish *)", "Bash(terraform *)",
+      "Edit(.claude/**)", "Edit(.mcp.json)", "Edit(.github/**)"
+    ]
+  },
+  "enableAllProjectMcpServers": false
+}
