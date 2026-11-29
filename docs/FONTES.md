@@ -20,7 +20,7 @@ Consulta feita em 2026-11-29 (fase 2A). Só APIs oficiais e páginas públicas v
 - Documentação: https://api.stackexchange.com/docs (consulta direta indisponível nesta sessão: NÃO VERIFICADO contra a página atual). Implementação segue o comportamento documentado do campo `backoff` e do erro `throttle_violation` (`error_id` 502).
 - Endpoints: `GET /2.3/search/advanced` (ids; `sort=creation`, `fromdate`, `pagesize` máx. 100) e `GET /2.3/questions/{ids}` com `filter=withbody`. Chave opcional `STACKEXCHANGE_KEY` (parâmetro `key`) aumenta a cota diária. Valores de cota (≈300 req/dia por IP sem chave; ≈10.000 com chave; máx. 30 req/s): NÃO VERIFICADO nesta sessão.
 - `backoff`: quando a resposta traz esse campo, o conector não faz nova chamada antes do prazo e devolve `rate_limited` com o tempo restante. `error_id` 502 (HTTP 400) vira `rate_limited` com os segundos informados na mensagem.
-- RISCO NÃO VERIFICADO: a API costuma responder comprimida (gzip) mesmo sem `Accept-Encoding`; o safe-fetch só aceita `identity` e falha com `content_encoding_not_supported`, que o conector converte em `bad_response`. Verificar em teste real na fase 2B; se ocorrer, a solução é descompressão controlada no safe-fetch (com limite de tamanho), nunca desligar proteção.
+- Compressão: a API costuma responder em gzip. O safe-fetch agora anuncia `gzip, deflate` e decodifica em fluxo com limite de tamanho aplicado depois da descompressão (testado com resposta sintética e zip bomb); que a API real responda assim continua NÃO VERIFICADO até o smoke da fase 2B.
 - Autor: `owner.display_name` (HTML decodificado).
 
 ## Busca na web (Claude web_search)
