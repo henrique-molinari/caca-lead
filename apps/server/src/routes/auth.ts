@@ -17,9 +17,9 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs }: Deps): void {
   const limiter = new LoginLimiter(5, 15 * 60_000, now);
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/health', { config: { public: true } }, async () => ({ ok: true }));
 
-  app.post('/api/login', async (request, reply) => {
+  app.post('/api/login', { config: { public: true } }, async (request, reply) => {
     const { password } = LoginRequestSchema.parse(request.body);
     const ip = request.ip;
     if (limiter.isBlocked(ip)) {

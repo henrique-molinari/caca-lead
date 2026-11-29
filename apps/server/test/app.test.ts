@@ -337,3 +337,45 @@ describe('estáticos de apps/web/dist', () => {
     expect((await t.req('GET', '/')).status).toBe(404);
   });
 });
+
+describe('S-01: variantes codificadas/normalizadas de /api sem sessão => 401', () => {
+  const UUID2 = '3f2b8f0e-6c1d-4b8e-9a52-1d2f3a4b5c6d';
+  const prefixes = ['/%61pi', '/ap%69', '/%2561pi', '//api', '/./api', '/api/../api', '/API', '/Api', '/%41PI', '/api/', '/x/../api', '/%2e/api', '/api%2f', '/%61%70%69'];
+  const targets: [string, string, string?][] = [
+    ['GET', '/session'],
+    ['GET', '/searches/current'],
+    ['POST', '/suppress', '{"identifier":"x"}'],
+    ['POST', '/logout', '{}'],
+    ['GET', `/searches/${UUID2}/events`],
+    ['GET', `/searches/${UUID2}/export.csv`],
+    ['GET', `/searches/${UUID2}/export.xlsx`],
+    ['DELETE', `/searches/${UUID2}`],
+    ['GET', '/nao-existe'],
+  ];
+  for (const prefix of prefixes) {
+    it(`prefixo ${prefix}`, async () => {
+      t = await startApp();
+      for (const [m, p, body] of targets) {
+        const r = await t.req(m, `${prefix}${p}`, body !== undefined ? { body } : {});
+        expect(r.status, `${m} ${prefix}${p}`).toBe(401);
+        expect(r.headers['cache-control']).toBe('no-store');
+      }
+    });
+  }
+
+  it('variantes codificadas também são negadas com web dist presente e com sessão passam normalmente', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'cl-dist-'));
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><title>x</title>');
+    t = await startApp({ webDist: dist });
+    expect((await t.req('GET', '/%61pi/session')).status).toBe(401);
+    expect((await t.req('GET', '/%61pi/health')).status).toBe(401);
+    const cookie = await t.session();
+    expect((await t.req('GET', '/api/session', { cookie })).status).toBe(200);
+  });
+
+  it('variantes de login/health não viram rotas públicas', async () => {
+    t = await startApp();
+    expect((await t.req('GET', '/%61pi/health')).status).toBe(401);
+    expect((await t.req('POST', '/%61pi/login', { body: '{"password":"x"}' })).status).toBe(401);
+  });
+});

@@ -10,7 +10,7 @@ import { Store, openDb } from './db.js';
 import { toErrorResponse } from './errors.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerSearchRoutes } from './routes/searches.js';
-import { registerSecurity } from './security.js';
+import { isApiPath, registerSecurity } from './security.js';
 
 export interface AppOptions {
   config: Config;
@@ -81,8 +81,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (hasWeb) await app.register(fastifyStatic, { root: webDist, index: ['index.html'] });
 
   app.setNotFoundHandler((request, reply) => {
-    const path = (request.raw.url ?? '').split('?')[0] ?? '';
-    if (hasWeb && request.method === 'GET' && !(path === '/api' || path.startsWith('/api/'))) {
+    if (hasWeb && request.method === 'GET' && !isApiPath(request.raw.url ?? '')) {
       return reply.sendFile('index.html');
     }
     const r = toErrorResponse({ statusCode: 404 });
