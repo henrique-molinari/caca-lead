@@ -1,0 +1,31 @@
+{
+  "name": "caca-lead",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/web",
+    "apps/server",
+    "packages/shared"
+  ],
+  "scripts": {
+    "build": "npm run typecheck && npm run build --workspaces --if-present",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "start": "tsx apps/server/src/main.ts",
+    "dev": "tsx watch apps/server/src/main.ts",
+    "smoke": "tsx apps/server/src/scripts/smoke.ts",
+    "demo": "tsx apps/server/src/scripts/demo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "eslint": "10.15.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.1"
+  }
+}
