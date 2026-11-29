@@ -214,12 +214,16 @@ describe('resultados', () => {
     expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
   });
 
-  it('resposta com URL não-https é rejeitada pelo esquema compartilhado', async () => {
-    stubFetch(finishedRoutes(undefined, [makeLead({ postUrl: 'javascript:alert(1)' })]));
-    render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Resposta inesperada do servidor.');
-    expect(screen.queryByRole('link', { name: /javascript:/ })).not.toBeInTheDocument();
-  });
+  it.each(['javascript:alert(1)', 'data:text/html,<b>x</b>', 'http://exemplo.invalid/p'])(
+    'caminho real: resposta com URL %s é rejeitada pelo esquema e nada vira link',
+    async (postUrl) => {
+      stubFetch(finishedRoutes(undefined, [makeLead({ postUrl })]));
+      render(<App />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Resposta inesperada do servidor.');
+      expect(screen.queryByRole('link', { name: postUrl })).not.toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    },
+  );
 
   it('busca incompleta mostra o número real e o motivo', async () => {
     stubFetch(finishedRoutes(makeSearch({ status: 'incomplete', leadCount: 7, reason: 'Fontes esgotadas com 7 leads verificados.' }), [makeLead()]));
