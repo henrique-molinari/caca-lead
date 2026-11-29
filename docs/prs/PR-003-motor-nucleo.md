@@ -74,3 +74,11 @@ v4: (pendente de nova revisão)
 
 ## 10. Status
 Rascunho
+
+### Parecer v4 (revisor-seguranca, modelo opus)
+APROVADO com riscos registrados em b900172 (432 testes, semgrep, gitleaks, osv-scanner e npm audit limpos). Quatro rodadas: v1 a v3 REPROVADO (S1 autor/trecho em página, S2 conteúdo oculto, S3/S4 contatos, N1 desempenho), todas corrigidas.
+Riscos residuais registrados (não violam os invariantes de forma estrutural; a verificação de leads vindos de PÁGINAS é conservadora e descarta na dúvida):
+- R1 (MÉDIA): bloco de comentário sem nenhuma marcação semântica dentro do único `<article>` ainda pode ser atribuído ao meta author. Mitigação a avaliar na auditoria (tratar h2-h6/`<a>` como bloco nomeado). Fontes por API (HN, GitHub, Stack Exchange) têm autor estruturado e não sofrem este risco.
+- R2 (BAIXA): cor quase igual ao fundo, font-size:1px e CSS externo passam como visíveis (CSS externo = risco aceito, docs/FONTES.md).
+- R3 (BAIXA): sem testes para R1/R2.
+Status: Mergeado em development.
