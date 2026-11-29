@@ -105,7 +105,7 @@ export interface LlmClient {
   usage(): LlmUsage;
 }
 
-export type LlmErrorCode = 'saida_invalida' | 'limite_chamadas' | 'limite_tokens' | 'falha_chamada' | 'web_search_erro';
+export type LlmErrorCode = 'saida_invalida' | 'limite_chamadas' | 'limite_tokens' | 'falha_chamada' | 'web_search_erro' | 'limite_buscas_web';
 export class LlmError extends Error {
   readonly code: LlmErrorCode;
   constructor(code: LlmErrorCode, message?: string) {
@@ -152,14 +152,16 @@ export interface MessageResult {
   usage?: { input_tokens?: number; output_tokens?: number; server_tool_use?: { web_search_requests?: number } | null };
 }
 export interface MessagesApi {
-  create(params: MessageParams): Promise<MessageResult>;
+  create(params: MessageParams, options?: { signal?: AbortSignal }): Promise<MessageResult>;
 }
 
 export interface AnthropicLlmOptions {
   messages: MessagesApi;
   model: string;
   /** Tetos desta busca (a orquestração passa LIMIT_MAX_LLM_CALLS e LIMIT_MAX_TOKENS). */
-  limits?: { maxCalls?: number; maxTokens?: number };
+  limits?: { maxCalls?: number; maxTokens?: number; maxWebSearches?: number };
+  /** Cancelamento/prazo da busca: repassado ao SDK em toda chamada. */
+  signal?: AbortSignal;
   maxOutputTokens?: { profile?: number; queries?: number; signals?: number; web?: number };
 }
 
@@ -169,15 +171,16 @@ export function createAnthropicLlm(opts: {
   model: string;
   fetch: typeof globalThis.fetch;
   limits?: AnthropicLlmOptions['limits'];
+  signal?: AbortSignal;
 }): AnthropicLlmClient {
   const sdk = new Anthropic({ apiKey: opts.apiKey, fetch: opts.fetch, maxRetries: 2 });
   const messages: MessagesApi = {
-    create: async (p) => {
-      const r = await sdk.messages.create(p as unknown as Anthropic.MessageCreateParamsNonStreaming);
+    create: async (p, o) => {
+      const r = await sdk.messages.create(p as unknown as Anthropic.MessageCreateParamsNonStreaming, o?.signal ? { signal: o.signal } : undefined);
       return r as unknown as MessageResult;
     },
   };
-  return new AnthropicLlmClient({ messages, model: opts.model, ...(opts.limits ? { limits: opts.limits } : {}) });
+  return new AnthropicLlmClient({ messages, model: opts.model, ...(opts.limits ? { limits: opts.limits } : {}), ...(opts.signal ? { signal: opts.signal } : {}) });
 }
 
 const WEB_BLOCKED_DOMAINS = ['linkedin.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com', 'reddit.com', 'tiktok.com'];
@@ -203,6 +206,12 @@ export class AnthropicLlmClient implements LlmClient {
   readonly #model: string;
   readonly #maxCalls: number;
   readonly #maxTokens: number;
+  readonly #maxWeb: number;
+  readonly #signal: AbortSignal | undefined;
+  /** Tokens de saída reservados (max_tokens) por chamadas em voo. */
+  #reservedTokens = 0;
+  /** Buscas web usadas + reservadas por chamadas em voo (teto rígido). */
+  #webCommitted = 0;
   readonly #out: Required<NonNullable<AnthropicLlmOptions['maxOutputTokens']>>;
   readonly #usage: LlmUsage = { calls: 0, inputTokens: 0, outputTokens: 0, webSearches: 0 };
 
@@ -211,6 +220,8 @@ export class AnthropicLlmClient implements LlmClient {
     this.#model = o.model;
     this.#maxCalls = o.limits?.maxCalls ?? Number.POSITIVE_INFINITY;
     this.#maxTokens = o.limits?.maxTokens ?? Number.POSITIVE_INFINITY;
+    this.#maxWeb = o.limits?.maxWebSearches ?? Number.POSITIVE_INFINITY;
+    this.#signal = o.signal;
     this.#out = { profile: 2000, queries: 2000, signals: 4000, web: 3000, ...o.maxOutputTokens };
   }
 
@@ -220,13 +231,18 @@ export class AnthropicLlmClient implements LlmClient {
 
   async #call(params: MessageParams): Promise<MessageResult> {
     if (this.#usage.calls >= this.#maxCalls) throw new LlmError('limite_chamadas');
-    if (this.#usage.inputTokens + this.#usage.outputTokens >= this.#maxTokens) throw new LlmError('limite_tokens');
+    // chamadas em voo contam pelo max_tokens que podem gastar
+    if (this.#usage.inputTokens + this.#usage.outputTokens + this.#reservedTokens >= this.#maxTokens) throw new LlmError('limite_tokens');
+    if (this.#signal?.aborted) throw new LlmError('falha_chamada', 'busca encerrada');
     this.#usage.calls += 1;
+    this.#reservedTokens += params.max_tokens;
     let r: MessageResult;
     try {
-      r = await this.#api.create(params);
+      r = await this.#api.create(params, this.#signal ? { signal: this.#signal } : undefined);
     } catch {
       throw new LlmError('falha_chamada', 'falha na chamada ao modelo');
+    } finally {
+      this.#reservedTokens -= params.max_tokens;
     }
     this.#usage.inputTokens += r.usage?.input_tokens ?? 0;
     this.#usage.outputTokens += r.usage?.output_tokens ?? 0;
@@ -296,6 +312,19 @@ export class AnthropicLlmClient implements LlmClient {
   }
 
   async searchWeb(input: { query: string; maxUses: number }): Promise<WebCandidate[]> {
+    // teto rígido: reserva o orçamento ANTES da chamada (síncrono, atômico no laço de eventos)
+    const allowed = Math.min(Math.max(1, Math.floor(input.maxUses)), this.#maxWeb - this.#webCommitted);
+    if (allowed <= 0) throw new LlmError('limite_buscas_web');
+    this.#webCommitted += allowed;
+    let used = 0;
+    try {
+      return await this.#searchWeb(input.query, allowed, (n) => (used += n));
+    } finally {
+      this.#webCommitted += used - allowed; // devolve o que não foi usado
+    }
+  }
+
+  async #searchWeb(query: string, allowed: number, countUsed: (n: number) => number): Promise<WebCandidate[]> {
     const d = newDelimiter();
     const system = systemPrompt(
       'Use a ferramenta web_search para achar posts ou páginas PÚBLICAS em que alguém declara a necessidade descrita na consulta. Devolva candidatos com o nome/usuário do autor como aparece na página, a URL exata da página e um trecho COPIADO literalmente. Se não houver, devolva lista vazia. Esquema: {"candidates":[{"username","postUrl","evidenceQuote","publishedAt"?}]}',
@@ -305,16 +334,17 @@ export class AnthropicLlmClient implements LlmClient {
       {
         type: 'web_search_20260318',
         name: 'web_search',
-        max_uses: Math.max(1, Math.floor(input.maxUses)),
+        max_uses: allowed,
         allowed_callers: ['direct'],
         blocked_domains: WEB_BLOCKED_DOMAINS,
       },
     ];
-    const messages: MessageParams['messages'] = [{ role: 'user', content: wrapUntrusted('consulta', input.query, d) }];
+    const messages: MessageParams['messages'] = [{ role: 'user', content: wrapUntrusted('consulta', query, d) }];
     const resultUrls = new Set<string>();
     let finalText = '';
     for (let turn = 0; turn < 4; turn++) {
       const r = await this.#call({ model: this.#model, max_tokens: this.#out.web, system, messages, tools });
+      const usedNow = countUsed(r.usage?.server_tool_use?.web_search_requests ?? 0);
       for (const b of r.content) {
         const o = b as { type?: unknown; content?: unknown };
         if (o.type !== 'web_search_tool_result') continue;
@@ -329,6 +359,7 @@ export class AnthropicLlmClient implements LlmClient {
       }
       finalText = r.content.map(blockText).join('');
       if (r.stop_reason !== 'pause_turn') break;
+      if (usedNow >= allowed) break; // orçamento esgotado: não continua o turno
       messages.push({ role: 'assistant', content: r.content });
     }
     const parsed = WebOutput.safeParse(parseJsonObject(finalText));

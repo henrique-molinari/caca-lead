@@ -200,6 +200,89 @@ describe('web_search', () => {
   });
 });
 
+describe('teto rígido de buscas web, tokens em voo e sinal de cancelamento', () => {
+  const later = <T>(v: T, ms = 15): Promise<T> => new Promise((r) => setTimeout(() => r(v), ms));
+  const webReply = (p: MessageParams): MessageResult => {
+    const max = (p.tools as { max_uses: number }[])[0]!.max_uses;
+    return { content: [{ type: 'text', text: '{"candidates":[]}' }], usage: { input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: max } } };
+  };
+
+  it('com limite 5 e 4 buscas simultâneas (max_uses 3), nunca passa de 5', async () => {
+    const maxUsesSeen: number[] = [];
+    const api: MessagesApi = {
+      create: (p) => {
+        maxUsesSeen.push((p.tools as { max_uses: number }[])[0]!.max_uses);
+        return later(webReply(p));
+      },
+    };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxWebSearches: 5 } });
+    const results = await Promise.allSettled([1, 2, 3, 4].map((i) => llm.searchWeb({ query: `q${i}`, maxUses: 3 })));
+    expect(llm.usage().webSearches).toBeLessThanOrEqual(5);
+    expect(maxUsesSeen.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(5);
+    const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    expect(rejected.length).toBeGreaterThan(0);
+    expect(rejected.every((r) => (r.reason as LlmError).code === 'limite_buscas_web')).toBe(true);
+    // esgotado: nova busca é recusada sem chamar a API
+    const before = maxUsesSeen.length;
+    await expect(llm.searchWeb({ query: 'x', maxUses: 1 })).rejects.toMatchObject({ code: 'limite_buscas_web' });
+    expect(maxUsesSeen.length).toBe(before);
+  });
+
+  it('o orçamento não usado é devolvido', async () => {
+    let first = true;
+    const api: MessagesApi = {
+      create: (p) => {
+        const r = webReply(p);
+        if (first) {
+          first = false;
+          return later({ ...r, usage: { ...r.usage, server_tool_use: { web_search_requests: 0 } } });
+        }
+        return later(r);
+      },
+    };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxWebSearches: 3 } });
+    await llm.searchWeb({ query: 'a', maxUses: 3 }); // reserva 3, usa 0
+    await expect(llm.searchWeb({ query: 'b', maxUses: 3 })).resolves.toEqual([]);
+    expect(llm.usage().webSearches).toBe(3);
+  });
+
+  it('para o laço de pause_turn quando o orçamento da busca acaba', async () => {
+    let calls = 0;
+    const api: MessagesApi = {
+      create: () => {
+        calls++;
+        return Promise.resolve({ content: [{ type: 'server_tool_use', id: 's', name: 'web_search', input: {} }], stop_reason: 'pause_turn', usage: { server_tool_use: { web_search_requests: 2 } } });
+      },
+    };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxWebSearches: 10 } });
+    await expect(llm.searchWeb({ query: 'q', maxUses: 2 })).rejects.toBeInstanceOf(LlmError); // sem JSON final
+    expect(calls).toBe(1);
+    expect(llm.usage().webSearches).toBe(2);
+  });
+
+  it('chamadas em voo contam pelo max_tokens: a segunda simultânea é recusada quando o teto já estaria estourado', async () => {
+    const api: MessagesApi = { create: () => later(text(JSON.stringify({ queries: [{ text: 'a b', angle: 'dor', language: 'en' }] }), { input_tokens: 5, output_tokens: 5 })) };
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxTokens: 1000 } });
+    const [a, b] = await Promise.allSettled([llm.proposeQueries({ profile, count: 1 }), llm.proposeQueries({ profile, count: 1 })]);
+    expect(a.status).toBe('fulfilled');
+    expect(b).toMatchObject({ status: 'rejected', reason: { code: 'limite_tokens' } });
+    // liberada a reserva, a próxima passa
+    await expect(llm.proposeQueries({ profile, count: 1 })).resolves.toHaveLength(1);
+  });
+
+  it('repassa o AbortSignal ao SDK e não chama depois de abortado', async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const api: MessagesApi = { create: (_p, o) => (seen.push(o?.signal), Promise.resolve(text(JSON.stringify({ queries: [{ text: 'a b', angle: 'dor', language: 'en' }] })))) };
+    const ctl = new AbortController();
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', signal: ctl.signal });
+    await llm.proposeQueries({ profile, count: 1 });
+    expect(seen[0]).toBe(ctl.signal);
+    ctl.abort();
+    await expect(llm.proposeQueries({ profile, count: 1 })).rejects.toMatchObject({ code: 'falha_chamada' });
+    expect(seen).toHaveLength(1);
+  });
+});
+
 describe('injeção de prompt: nada vira lead sem verificação', () => {
   const pageUrl = 'https://forum.example.org/t/7';
   const hostilePage = reply(

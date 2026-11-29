@@ -14,7 +14,7 @@ export function createRealProviders(config: Config): EngineProviders {
     http,
     githubToken: config.githubApiToken,
     stackExchangeKey: config.stackExchangeKey,
-    createLlm: (limits) => createAnthropicLlm({ apiKey: config.anthropicApiKey, model: config.llmModel, fetch: http.asFetch(), limits }),
+    createLlm: (limits) => createAnthropicLlm({ apiKey: config.anthropicApiKey, model: config.llmModel, fetch: http.asFetch(), limits, ...(limits.signal ? { signal: limits.signal } : {}) }),
     createConnectors: (llm) => [createWebConnector(llm), createGithubConnector(), createHackerNewsConnector(), createStackExchangeConnector()],
   };
 }

@@ -24,6 +24,7 @@ export function createWebConnector(llm: Pick<LlmClient, 'searchWeb'>, opts: { ma
             throw new SourceError(SOURCE, /too_many_requests|max_uses/.test(e.message) ? 'rate_limited' : 'unavailable', 60_000);
           }
           if (e.code === 'saida_invalida') throw new SourceError(SOURCE, 'bad_response');
+          if (e.code === 'limite_buscas_web') throw new SourceError(SOURCE, 'unsupported', 0, 'limite de buscas na web atingido');
         }
         throw new SourceError(SOURCE, 'unavailable', 30_000);
       }
