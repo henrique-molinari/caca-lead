@@ -5,13 +5,15 @@ export function ProgressPanel({
   progress,
   leadCount,
   canceling,
-  connectionLost,
+  connection,
+  onRetryConnection,
   onCancel,
 }: {
   progress: SearchProgress | null;
   leadCount: number;
   canceling: boolean;
-  connectionLost: boolean;
+  connection: 'ok' | 'reconnecting' | 'failed';
+  onRetryConnection: () => void;
   onCancel: () => void;
 }) {
   const percent = progress ? Math.round(progress.percent) : 0;
@@ -31,10 +33,18 @@ export function ProgressPanel({
       <progress max={100} value={percent} aria-label="Andamento da busca">
         {percent}%
       </progress>
-      {connectionLost && (
-        <p role="alert" className="error">
+      {connection === 'reconnecting' && (
+        <p role="status" className="error">
           Conexão com o servidor interrompida. Tentando reconectar…
         </p>
+      )}
+      {connection === 'failed' && (
+        <div role="alert" className="error">
+          <p>Não foi possível reconectar ao acompanhamento da busca.</p>
+          <button type="button" onClick={onRetryConnection}>
+            Tentar novamente
+          </button>
+        </div>
       )}
       {progress && (
         <dl className="stats">

@@ -23,6 +23,7 @@ describe('reconexão do SSE', () => {
     stubFetch({ ...session, 'GET /api/searches/current': { body: running } });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     // conexão inicial + 5 reconexões; a 6ª queda desiste
     for (let i = 0; i < 6; i++) {
       act(() => ES.instances.at(-1)!.emit('error'));
@@ -43,6 +44,7 @@ describe('reconexão do SSE', () => {
     stubFetch({ ...session, 'GET /api/searches/current': { body: running } });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     act(() => ES.instances[0]!.emit('error'));
     await advance(500);
     expect(ES.instances).toHaveLength(1);
@@ -62,6 +64,7 @@ describe('reconexão do SSE', () => {
     stubFetch({ ...session, 'GET /api/searches/current': () => (expired ? unauthorized : { body: running }) });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     expired = true;
     act(() => ES.instances[0]!.emit('error'));
     expect(await screen.findByLabelText('Senha')).toBeInTheDocument();
@@ -76,6 +79,7 @@ describe('reconexão do SSE', () => {
     stubFetch({ ...session, 'GET /api/searches/current': () => (gone ? notFound : { body: running }) });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     gone = true;
     act(() => ES.instances[0]!.emit('error'));
     expect(await screen.findByText(/Nenhuma busca ainda/)).toBeInTheDocument();
@@ -95,6 +99,7 @@ describe('reconexão do SSE', () => {
     });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     done = true;
     act(() => ES.instances[0]!.emit('error'));
     expect(await screen.findByRole('heading', { name: 'Busca incompleta' })).toBeInTheDocument();

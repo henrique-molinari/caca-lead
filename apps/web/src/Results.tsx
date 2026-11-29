@@ -79,6 +79,8 @@ export function Results({
   deleting,
   onDelete,
   onRetry,
+  exportError,
+  onExport,
 }: {
   search: Search;
   leads: Lead[] | null;
@@ -88,6 +90,8 @@ export function Results({
   deleting: boolean;
   onDelete: () => void;
   onRetry: () => void;
+  exportError: string | null;
+  onExport: (format: 'csv' | 'xlsx') => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const canExport = search.status !== 'failed' && search.leadCount > 0;
@@ -119,13 +123,34 @@ export function Results({
       {!loading && !error && leads && leads.length === 0 && <p className="empty">Nenhum lead verificado nesta busca.</p>}
       {!loading && leads && leads.length > 0 && <LeadsTable leads={leads} />}
 
+      {exportError && (
+        <p role="alert" className="error">
+          {exportError}
+        </p>
+      )}
       <div className="actions">
         {canExport && (
           <>
-            <a className="button" href={exportUrl(search.id, 'csv')} download>
+            <a
+              className="button"
+              href={exportUrl(search.id, 'csv')}
+              download
+              onClick={(e) => {
+                e.preventDefault();
+                onExport('csv');
+              }}
+            >
               Exportar CSV
             </a>
-            <a className="button" href={exportUrl(search.id, 'xlsx')} download>
+            <a
+              className="button"
+              href={exportUrl(search.id, 'xlsx')}
+              download
+              onClick={(e) => {
+                e.preventDefault();
+                onExport('xlsx');
+              }}
+            >
               Exportar XLSX
             </a>
           </>
