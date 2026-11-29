@@ -137,16 +137,34 @@ function addressText(a: unknown): { text: string; locality: string } {
   return { text: '', locality: '' };
 }
 
-function walk(node: unknown, out: Found, depth = 0): void {
+type LeadIdentity = NonNullable<ContactInput['leadIdentity']>;
+
+function normName(v: string): string {
+  return v.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** O nó Person é o próprio lead? (nome igual a um nome do lead ou sameAs/url igual a um perfil dele) */
+function isLeadPerson(o: Record<string, unknown>, identity: LeadIdentity | undefined): boolean {
+  if (!identity) return false;
+  const names = new Set(identity.names.map(normName).filter(Boolean));
+  if (typeof o['name'] === 'string' && names.has(normName(o['name']))) return true;
+  const urls = new Set((identity.profileUrls ?? []).map((u) => u.trim().toLowerCase().replace(/\/$/, '')));
+  const refs = [o['url'], ...(Array.isArray(o['sameAs']) ? o['sameAs'] : [o['sameAs']])];
+  return refs.some((r) => typeof r === 'string' && urls.has(r.trim().toLowerCase().replace(/\/$/, '')));
+}
+
+function walk(node: unknown, out: Found, identity: LeadIdentity | undefined, depth = 0): void {
   if (depth > 6 || node === null || typeof node !== 'object') return;
   if (Array.isArray(node)) {
-    for (const n of node.slice(0, 50)) walk(n, out, depth + 1);
+    for (const n of node.slice(0, 50)) walk(n, out, identity, depth + 1);
     return;
   }
   const o = node as Record<string, unknown>;
   const types = typesOf(o);
   const isOrg = types.some((t) => ORG_TYPES.has(t));
   const isPerson = types.includes('person');
+  // Person que não é o lead (autor de artigo, equipe, depoimento...) é ignorado por inteiro.
+  if (isPerson && !isLeadPerson(o, identity)) return;
   if (isOrg || isPerson || types.includes('contactpoint')) {
     const email = validEmail(str(o['email']));
     if (email && !out.email) out.email = email;
@@ -158,12 +176,13 @@ function walk(node: unknown, out: Found, depth = 0): void {
     if (a.text && !out.address) out.address = a.text;
     if (a.locality && !out.locality) out.locality = a.locality;
   }
-  for (const key of ['@graph', 'contactPoint', 'location', 'mainEntity', 'publisher', 'author', 'provider']) {
-    if (key in o) walk(o[key], out, depth + 1);
+  // `author`, `creator`, `member`, `employee` e afins NÃO são percorridos.
+  for (const key of ['@graph', 'contactPoint', 'location', 'mainEntity', 'publisher', 'provider']) {
+    if (key in o) walk(o[key], out, identity, depth + 1);
   }
 }
 
-function extractFromHtml(html: string): Found {
+function extractFromHtml(html: string, identity: LeadIdentity | undefined): Found {
   const found: Found = {};
   for (const link of extractLinks(html)) {
     if (/^mailto:/i.test(link.href) && !found.email) {
@@ -175,7 +194,7 @@ function extractFromHtml(html: string): Found {
     }
   }
   const merged: Found = {};
-  for (const block of extractJsonLd(html)) walk(block, merged);
+  for (const block of extractJsonLd(html)) walk(block, merged, identity);
   return {
     ...(found.email ?? merged.email ? { email: found.email ?? merged.email ?? '' } : {}),
     ...(found.phone ?? merged.phone ? { phone: found.phone ?? merged.phone ?? '' } : {}),
@@ -221,7 +240,7 @@ export async function extractContacts(input: ContactInput, deps: { http: HttpCli
       } catch {
         continue;
       }
-      const f = extractFromHtml(html);
+      const f = extractFromHtml(html, input.leadIdentity);
       const take = (field: 'email' | 'phone' | 'address', value: string | undefined): void => {
         if (value && !result[field]) {
           result[field] = value;
