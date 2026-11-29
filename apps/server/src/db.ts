@@ -39,6 +39,9 @@ const MIGRATIONS: readonly string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE searches ADD COLUMN stats_json TEXT;
+  `,
 ];
 
 /** Abre (e migra) o banco SQLite. Use ':memory:' para banco temporário. */

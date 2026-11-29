@@ -97,6 +97,12 @@ export const SearchProgressSchema = z
     llmCalls: z.number().int().min(0),
     tokens: z.number().int().min(0),
     elapsedSeconds: z.number().min(0),
+    /** Candidatos recebidos das fontes (antes da verificação). */
+    candidates: z.number().int().min(0).optional(),
+    /** Candidatos com autor e trecho confirmados na fonte. */
+    verified: z.number().int().min(0).optional(),
+    /** Consultas feitas por fonte (web, github, hackernews, stackexchange). */
+    sources: z.record(z.string().max(32), z.number().int().min(0)).optional(),
   })
   .strict();
 export type SearchProgress = z.infer<typeof SearchProgressSchema>;
@@ -128,6 +134,10 @@ export const LoginRequestSchema = z.object({ password: z.string().min(1).max(256
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
 export const OkResponseSchema = z.object({ ok: z.literal(true) }).strict();
+
+/** GET /api/session: `demo: true` só no modo de demonstração (dados sintéticos). */
+export const SessionResponseSchema = z.object({ ok: z.literal(true), demo: z.boolean().optional() }).strict();
+export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 
 export const CreateSearchRequestSchema = z.object({ url: HttpsUrl }).strict();
 export type CreateSearchRequest = z.infer<typeof CreateSearchRequestSchema>;

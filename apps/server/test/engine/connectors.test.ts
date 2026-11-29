@@ -270,6 +270,7 @@ describe('Web (web_search)', () => {
     const mk = (e: unknown) => createWebConnector({ searchWeb: () => Promise.reject(e) });
     expect(await mk(new LlmError('web_search_erro', 'too_many_requests')).search({ text: 'x', since }, ctx()).catch((e: unknown) => e)).toMatchObject({ kind: 'rate_limited' });
     expect(await mk(new LlmError('saida_invalida')).search({ text: 'x', since }, ctx()).catch((e: unknown) => e)).toMatchObject({ kind: 'bad_response' });
+    expect(await mk(new LlmError('limite_buscas_web')).search({ text: 'x', since }, ctx()).catch((e: unknown) => e)).toMatchObject({ kind: 'unsupported' });
     expect(await mk(new Error('x')).search({ text: 'x', since }, ctx()).catch((e: unknown) => e)).toMatchObject({ kind: 'unavailable' });
   });
 });
