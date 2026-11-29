@@ -27,7 +27,10 @@ npm run smoke -- https://github.com/dono/repo   # SOMENTE o dono, com .env real
 ```
 
 ## 5. Comandos executados e saída resumida real
-Ver o fim da seção após a rodada final (preenchido na entrega).
+- `npm run typecheck`: sem erros. `npm run lint`: sem erros.
+- `npm test`: 18 arquivos, 492 testes passando (inclui `export.test.ts`, `orchestrator.test.ts`, `searches-repo.test.ts` e `e2e.test.ts`).
+- Semgrep (p/default + .semgrep, `--error --metrics=off`): 0 achados. Gitleaks: no leaks found. OSV-Scanner: No issues found. `npm audit`: 0 vulnerabilidades.
+- `npm run demo`: servidor sobe em 127.0.0.1 e imprime endereço e senha de demonstração (verificado por execução rápida). `npm run smoke`: NÃO executado (usa chave real).
 
 ## 6. Checklist de aceite (guia, seção 4.1)
 - [x] Autenticação e autorização: toda rota nova sob o hook global de sessão (inclui SSE e exportações); aplicação local de usuário único, sem dono por objeto além da sessão; teste de 401 em todas.
