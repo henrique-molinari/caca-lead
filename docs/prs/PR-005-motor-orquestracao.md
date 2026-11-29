@@ -50,11 +50,15 @@ npm run smoke -- https://github.com/dono/repo   # SOMENTE o dono, com .env real
 - Nenhuma busca real foi feita (smoke não executado): comportamento com HN, GitHub, Stack Exchange (inclusive gzip real) e Claude web_search continua NÃO VERIFICADO até o dono rodar `npm run smoke`.
 - A busca de supressão no smoke usa banco em memória (não lê supressões do arquivo real); no servidor real a supressão é aplicada.
 - Falhas de rede durante a verificação (`fetchOriginal`) viram `fonte_inacessivel` sem espera por retry-after (só a busca e o perfil têm espera).
-- Custo: o limite de tokens/chamadas é verificado entre chamadas; uma chamada em andamento pode ultrapassá-lo por uma chamada.
+- Custo: o limite de tokens considera as chamadas em voo pelo `max_tokens` reservado; o gasto real de entrada de uma chamada em andamento só é conhecido ao fim dela, então o teto de tokens pode ser ultrapassado por, no máximo, os tokens de entrada das chamadas simultâneas (até SEARCH_CONCURRENCY). Buscas web têm teto rígido (reserva antes da chamada); chamadas ao modelo e minutos também.
 - O front (PR-004) ainda não consome `demo`, `candidates`, `verified`, `sources`.
 
 ## 9. Parecer do revisor
-(pendente)
+**APROVADO com ressalvas.** Correções feitas antes do merge (um commit por grupo, teste primeiro):
+- O1 MÉDIA: teto de buscas web rígido. O cliente reserva o orçamento antes da chamada (atômico), passa `max_uses = min(pedido, restante)`, devolve o que não foi usado e para o laço de `pause_turn` quando o orçamento da busca acaba; sem orçamento, `limite_buscas_web` (o conector web vira `unsupported` e a fonte é desativada com aviso). Teste: limite 5 com 4 buscas simultâneas de 3 nunca passa de 5.
+- O2 BAIXA: o prazo em minutos aborta a busca (AbortSignal) mesmo com chamadas em voo; nova chamada ao modelo é recusada quando tokens usados mais o `max_tokens` reservado das chamadas em voo já alcançam o teto; texto do §8 corrigido.
+- O3 BAIXA: `signal` da busca repassado ao SDK (`messages.create(..., { signal })`); `start` só aceita nova busca depois que a anterior terminou de fato (409 enquanto encerra). Testes de sinal repassado, 409 durante o encerramento e prazo com fonte travada.
+- T1 BAIXA: teste de desempenho de verify com limite folgado (5 s) e prova de crescimento linear (4x o tamanho em menos de 10x o tempo), estável sob carga.
 
 ## 10. Status
 Rascunho
