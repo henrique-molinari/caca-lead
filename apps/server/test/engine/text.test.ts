@@ -16,9 +16,41 @@ describe('htmlToText: só o texto visível', () => {
     ['title', '<html><head><title>segredo oculto</title></head></html>'],
     ['head/meta', '<html><head><meta name="description" content="segredo oculto"></head></html>'],
     ['comentário', '<!-- segredo oculto -->'],
+    ['class hidden', '<div class="x hidden">segredo oculto</div>'],
+    ['class sr-only', '<span class="sr-only">segredo oculto</span>'],
+    ['class visually-hidden', '<span class="visually-hidden">segredo oculto</span>'],
+    ['class d-none', '<div class="d-none">segredo oculto</div>'],
+    ['class invisible', '<div class="invisible">segredo oculto</div>'],
+    ['class screen-reader-text', '<div class="screen-reader-text">segredo oculto</div>'],
+    ['class offscreen', '<div class="offscreen">segredo oculto</div>'],
+    ['details fechado', '<details>segredo oculto<p>segredo oculto</p></details>'],
+    ['position absolute fora da tela', '<div style="position:absolute; left:-9999px">segredo oculto</div>'],
+    ['text-indent negativo', '<div style="text-indent:-9999px">segredo oculto</div>'],
+    ['font-size:0', '<div style="font-size:0">segredo oculto</div>'],
+    ['opacity:0', '<div style="opacity: 0">segredo oculto</div>'],
+    ['clip rect zero', '<div style="clip:rect(0,0,0,0);position:absolute">segredo oculto</div>'],
+    ['regra de <style> por classe', '<style>.escondido{display:none}</style><div class="escondido">segredo oculto</div>'],
+    ['regra de <style> por id', '<style>#x { visibility : hidden !important }</style><div id="x">segredo oculto</div>'],
+    ['regra de <style> por tag', '<style>aside{display:none}</style><aside>segredo oculto</aside>'],
+    ['regra de <style> tag.classe', '<style>p.a, p.b {opacity:0}</style><p class="b">segredo oculto</p>'],
     ['comentário com tags', '<!-- <p>segredo oculto</p> -->'],
   ])('remove %s', (_n, html) => {
     expect(htmlToText(`<body><p>visível</p>${html}</body>`)).toBe('visível');
+  });
+
+  it('details aberto e o summary do fechado são visíveis', () => {
+    expect(htmlToText('<details open><summary>resumo</summary>texto aberto</details>')).toBe('resumo texto aberto');
+    expect(htmlToText('<details><summary>resumo</summary>texto</details>')).toBe('resumo');
+  });
+
+  it('regra de <style> complexa que oculta: na dúvida, a página inteira é descartada', () => {
+    expect(htmlToText('<style>.menu > li:nth-child(2) { display: none }</style><p>texto</p>')).toBe('');
+    expect(htmlToText('<style>@media print { .a { display:none } }</style><p>texto</p>')).toBe('');
+    expect(extractLinks('<style>div p {display:none}</style><a href="mailto:a@example.com">a</a>')).toEqual([]);
+  });
+
+  it('<style> sem ocultação não afeta o texto', () => {
+    expect(htmlToText('<style>.a{color:red}</style><p class="a">texto</p>')).toBe('texto');
   });
 
   it('mantém o texto visível e decodifica entidades', () => {
