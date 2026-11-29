@@ -63,7 +63,6 @@ function pageDate(html: string): string | undefined {
 const AUTHOR_MARK = /(?:^|[\s_-])(author|byline|username|poster|vcard)(?:$|[\s_-])/i;
 const COMMENT_MARK = /(?:^|[\s_-])(comments?|replies|reply|respond|responses?|discussion|reviews?|answers?)(?:$|[\s_-])/i;
 const BAD_TAGS = new Set(['aside', 'footer', 'form', 'nav']);
-const MAIN_TAGS = new Set(['article', 'main']);
 export const PAGE_MAX_DEPTH = 64;
 export const PAGE_MAX_NODES = 50_000;
 
@@ -73,7 +72,56 @@ function markAttrs(el: HtmlElement): string[] {
 const isAuthorMarker = (el: HtmlElement): boolean => markAttrs(el).some((v) => AUTHOR_MARK.test(v));
 /** Contêiner de comentário/resposta/avaliação ou área lateral/rodapé/formulário: não é o corpo do artigo. */
 const isBadContainer = (el: HtmlElement): boolean => BAD_TAGS.has(el.tag) || markAttrs(el).some((v) => COMMENT_MARK.test(v));
-const isMainScope = (el: HtmlElement): boolean => MAIN_TAGS.has(el.tag) || /articlebody/i.test(el.attrs['itemprop'] ?? '');
+const isArticleBody = (el: HtmlElement): boolean => /articlebody/i.test(el.attrs['itemprop'] ?? '');
+const BAD_ITEMTYPE = /(?:comment|usercomments|answer|review|question)$/i;
+const NAME_TAGS = new Set(['b', 'strong', 'cite', 'footer', 'time']);
+const ANON_WRAPPERS = new Set(['div', 'li', 'blockquote', 'dd', 'dt', 'span']);
+
+/**
+ * Contêiner ÚNICO e inequívoco do corpo do documento, ou null (na dúvida, descarta):
+ * exatamente um <article> (sem aninhado), ou, sem <article>, exatamente um [itemprop=articleBody]/<main>;
+ * sem <cite>, sem itemtype Comment/UserComments/Answer/Review/Question em nenhum ponto do documento.
+ */
+function documentContainer(root: HtmlElement): HtmlElement | null {
+  const articles: HtmlElement[] = [];
+  const bodies: HtmlElement[] = [];
+  const mains: HtmlElement[] = [];
+  let ambiguous = false;
+  walkElements(root, (el) => {
+    if (isHidden(el)) return false;
+    if (el.tag === 'cite' || BAD_ITEMTYPE.test((el.attrs['itemtype'] ?? '').trim())) ambiguous = true;
+    if (el.tag === 'article') articles.push(el);
+    else if (el.tag === 'main') mains.push(el);
+    if (isArticleBody(el)) bodies.push(el);
+    return true;
+  });
+  if (ambiguous) return null;
+  if (articles.length > 1) return null;
+  if (articles.length === 1) {
+    const art = articles[0] as HtmlElement;
+    if (mains.length > 1 || bodies.some((b) => !containsEl(art, b))) return null;
+    return art;
+  }
+  const cands = [...mains, ...bodies];
+  const outer = cands.filter((c) => !cands.some((o) => o !== c && containsEl(o, c)));
+  return outer.length === 1 ? (outer[0] as HtmlElement) : null;
+}
+
+/** O trecho está no corpo do contêiner, fora de blocos com nome próprio ou invólucros anônimos? */
+function cleanInside(q: HtmlElement, container: HtmlElement): boolean {
+  for (let n: HtmlElement | null = q; n && n !== container; n = n.parent) {
+    if (NAME_TAGS.has(n.tag) || /^(name|author)$/i.test(n.attrs['itemprop'] ?? '')) return false;
+    if (ANON_WRAPPERS.has(n.tag) && !n.attrs['class'] && !n.attrs['id'] && !n.attrs['itemprop']) return false;
+    let named = false;
+    walkElements(n, (d) => {
+      if (isHidden(d)) return false;
+      if (NAME_TAGS.has(d.tag) || /^(name|author)$/i.test(d.attrs['itemprop'] ?? '')) named = true;
+      return !named;
+    });
+    if (named) return false;
+  }
+  return true;
+}
 
 function cleanAuthor(raw: string): string {
   return normalizeText(raw).replace(/^(?:by|por)\s+/i, '');
@@ -150,6 +198,7 @@ export function authorOfQuote(root: HtmlElement, index: Map<HtmlElement, string>
     }
   }
 
+  const container = documentContainer(root);
   const targets: HtmlElement[] = [];
   deepestContaining(root, quote, index, targets);
   for (const q of targets) {
@@ -159,7 +208,7 @@ export function authorOfQuote(root: HtmlElement, index: Map<HtmlElement, string>
     for (let anc: HtmlElement | null = q; anc; anc = anc.parent) {
       const isRoot = anc.tag === '#root';
       const here = valid.filter((m) => containsEl(anc as HtmlElement, m.el));
-      const docLevel = isRoot && !bad && nearest(q, isMainScope) !== null;
+      const docLevel = isRoot && !bad && container !== null && containsEl(container, q) && cleanInside(q, container);
       const names = [...here.map((m) => m.name), ...(docLevel ? virtual : [])];
       if (names.length === 0) {
         if (anc === bad) break;

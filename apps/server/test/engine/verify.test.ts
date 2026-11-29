@@ -292,3 +292,47 @@ describe('verifyCandidate (página): desempenho e limites', () => {
     expect((await run(html, 'frase de evidência única no meio do documento')).ok).toBe(false);
   });
 });
+
+describe('verifyCandidate (página): autoria de documento só em estrutura inequívoca', () => {
+  const url = 'https://blog.example.com/p';
+  const Q = 'Estamos procurando uma ferramenta para gerar relatórios automaticamente';
+  const check = (html: string, username: string) =>
+    verifyCandidate({ platform: 'web', username, postUrl: url, evidenceQuote: Q, sourceType: 'page' }, { connectors: {}, ctx: ctxWith(new FakeHttp().set(url, reply(html))) });
+  const meta = '<head><meta name="author" content="alice"></head>';
+  const doc = (body: string) => `<html>${meta}<body>${body}</body></html>`;
+
+  it('baseline: um único <article> limpo vale para o autor do documento', async () => {
+    expect((await check(doc(`<article><h1>Título</h1><p>${Q}</p></article>`), 'alice')).ok).toBe(true);
+  });
+
+  it.each([
+    ['<article> aninhado', `<article><p>post</p><article><p>${Q}</p></article></article>`],
+    ['vários <article>', `<article><p>post</p></article><article><p>${Q}</p></article>`],
+    ['itemtype Comment', `<article><p>post</p></article><div itemscope itemtype="https://schema.org/Comment"><p>${Q}</p></div>`],
+    ['itemtype UserComments (fora do trecho)', `<article><p>${Q}</p></article><div itemscope itemtype="https://schema.org/UserComments"><p>oi</p></div>`],
+    ['itemtype Answer/Question/Review', `<article><p>${Q}</p></article><div itemtype="https://schema.org/Answer"></div>`],
+    ['<cite> no documento', `<article><p>${Q}</p></article><ol><li><cite>mallory</cite><p>oi</p></li></ol>`],
+    ['ol/li repetidos sem classe dentro do article', `<article><ol><li><p>resposta um</p></li><li><p>${Q}</p></li></ol></article>`],
+    ['div sem classe dentro do article (comentário anônimo)', `<article><p>post</p><div><p>${Q}</p></div></article>`],
+    ['nome em <b> no mesmo bloco', `<article><p>post</p><section class="bloco"><b>mallory</b><p>${Q}</p></section></article>`],
+    ['trecho dentro de <b>/<strong>', `<article><p><strong>${Q}</strong></p></article>`],
+    ['trecho em itemprop=name', `<article><span itemprop="name">${Q}</span></article>`],
+    ['trecho em <footer> do article', `<article><footer>${Q}</footer></article>`],
+    ['dois <main>', `<main><p>${Q}</p></main><main><p>x</p></main>`],
+    ['<article> e articleBody fora dele', `<article><p>x</p></article><div itemprop="articleBody"><p>${Q}</p></div>`],
+  ])('descarta quando há ambiguidade: %s', async (_n, body) => {
+    expect(await check(doc(body), 'alice')).toEqual({ ok: false, reason: 'autor_ausente' });
+    expect((await check(doc(body), 'mallory')).ok).toBe(false);
+  });
+
+  it('articleBody único ou <main> único sem <article> valem', async () => {
+    expect((await check(doc(`<div itemprop="articleBody"><p>${Q}</p></div>`), 'alice')).ok).toBe(true);
+    expect((await check(doc(`<main><p>${Q}</p></main>`), 'alice')).ok).toBe(true);
+  });
+
+  it('com ambiguidade, só vale o marcador de autoria do PRÓPRIO contêiner do trecho', async () => {
+    const html = doc(`<article><p>post</p><section class="bloco"><span class="author">mallory</span><p>${Q}</p></section></article><article><p>outro</p></article>`);
+    expect((await check(html, 'mallory')).ok).toBe(true);
+    expect((await check(html, 'alice')).ok).toBe(false);
+  });
+});
