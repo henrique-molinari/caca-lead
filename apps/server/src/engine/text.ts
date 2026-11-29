@@ -139,13 +139,60 @@ export function declHides(css: string): boolean {
   if (/(?:^|;)font-size:0(?:px|em|rem|pt|%)?(?:;|$)/.test(c)) return true;
   if (/(?:^|;)(?:text-indent|left|right|top|bottom|margin-left|margin-right|margin-top):-\d{3,}/.test(c)) return true;
   if (/(?:^|;)clip:rect\(0/.test(c) || /(?:^|;)clip-path:inset\((?:50|100)%/.test(c)) return true;
-  if (/overflow:hidden/.test(c) && /(?:^|;)(?:max-)?(?:height|width):0(?:px)?(?:;|$)/.test(c)) return true;
+  if (/overflow:hidden/.test(c) && /(?:^|;)(?:max-)?(?:height|width):[01](?:px)?(?:;|$)/.test(c)) return true;
+  if (/(?:^|;)transform:[^;]*scale(?:x|y)?\(0(?:\.0+)?(?:,0(?:\.0+)?)?\)/.test(c)) return true;
   return false;
+}
+
+function declMap(css: string): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const d of css.toLowerCase().replace(/!important/g, '').split(';')) {
+    const i = d.indexOf(':');
+    if (i > 0) m.set(d.slice(0, i).trim(), d.slice(i + 1).trim());
+  }
+  return m;
+}
+
+const NAMED_COLORS: Record<string, string> = { white: '#ffffff', black: '#000000' };
+
+/** Normaliza cor (nome básico, #rgb, #rrggbb, rgb()) para #rrggbb; desconhecida volta como veio. */
+function normColor(v: string): string {
+  const t = v.replace(/\s+/g, '');
+  if (NAMED_COLORS[t]) return NAMED_COLORS[t] ?? t;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(t);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  const rgb = /^rgba?\((\d{1,3}),(\d{1,3}),(\d{1,3})(?:,[\d.]+)?\)$/.exec(t);
+  if (rgb) return `#${[rgb[1], rgb[2], rgb[3]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('')}`;
+  return t;
+}
+
+function bgColor(el: HtmlElement): string | null {
+  const st = el.attrs['style'];
+  if (!st) return null;
+  const m = declMap(st);
+  const raw = m.get('background-color') ?? m.get('background');
+  if (!raw) return null;
+  const tok = /#[0-9a-f]{3,8}|rgba?\([^)]*\)|[a-z]+/.exec(raw)?.[0];
+  return tok ? normColor(tok) : null;
+}
+
+/** Texto da mesma cor do fundo declarado (ou branco sem nenhum fundo declarado): invisível. */
+function lowContrast(el: HtmlElement): boolean {
+  const st = el.attrs['style'];
+  if (!st) return false;
+  const color = declMap(st).get('color');
+  if (!color) return false;
+  const fg = normColor(color);
+  for (let n: HtmlElement | null = el; n; n = n.parent) {
+    const bg = bgColor(n);
+    if (bg) return bg === fg;
+  }
+  return fg === '#ffffff';
 }
 
 const HIDDEN_CLASSES = new Set([
   'hidden', 'sr-only', 'sr_only', 'visually-hidden', 'visuallyhidden', 'd-none', 'invisible', 'screen-reader-text', 'screen-reader-only',
-  'offscreen', 'off-screen', 'u-hidden', 'is-hidden', 'hide', 'a11y-hidden',
+  'collapse', 'offscreen', 'off-screen', 'u-hidden', 'is-hidden', 'hide', 'a11y-hidden',
 ]);
 
 const SIMPLE_SELECTOR = /^([a-z][a-z0-9-]*)?((?:\.[\w-]+)*)(?:#([\w-]+))?((?:\.[\w-]+)*)$/i;
@@ -211,7 +258,7 @@ export function isHidden(el: HtmlElement): boolean {
   if (el.parent?.tag === 'details' && !('open' in el.parent.attrs) && el.tag !== 'summary') return true;
   const classes = (a['class'] ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   if (classes.some((c) => HIDDEN_CLASSES.has(c))) return true;
-  if (a['style'] !== undefined && declHides(a['style'])) return true;
+  if (a['style'] !== undefined && (declHides(a['style']) || lowContrast(el))) return true;
   const rules = rootOf(el).hideRules;
   if (rules && rules.length > 0) {
     return rules.some((r) => (r.tag === '' || r.tag === el.tag) && r.classes.every((c) => classes.includes(c.toLowerCase())) && (r.id === '' || r.id === (a['id'] ?? '')));

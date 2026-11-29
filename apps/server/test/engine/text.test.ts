@@ -33,9 +33,21 @@ describe('htmlToText: só o texto visível', () => {
     ['regra de <style> por id', '<style>#x { visibility : hidden !important }</style><div id="x">segredo oculto</div>'],
     ['regra de <style> por tag', '<style>aside{display:none}</style><aside>segredo oculto</aside>'],
     ['regra de <style> tag.classe', '<style>p.a, p.b {opacity:0}</style><p class="b">segredo oculto</p>'],
+    ['class collapse', '<div class="collapse">segredo oculto</div>'],
+    ['sr-only inline', '<span style="position:absolute;width:1px;height:1px;overflow:hidden">segredo oculto</span>'],
+    ['transform scale(0)', '<div style="transform: scale(0)">segredo oculto</div>'],
+    ['cor igual ao fundo', '<div style="background:#fff;color:white">segredo oculto</div>'],
+    ['cor igual ao fundo (rgb x hex)', '<div style="color:rgb(10,20,30);background-color:#0a141e">segredo oculto</div>'],
+    ['branco sobre fundo do ancestral branco', '<div style="background:#ffffff"><p style="color:#fff">segredo oculto</p></div>'],
+    ['branco sobre branco (sem fundo declarado)', '<p style="color:#FFFFFF">segredo oculto</p>'],
     ['comentário com tags', '<!-- <p>segredo oculto</p> -->'],
   ])('remove %s', (_n, html) => {
     expect(htmlToText(`<body><p>visível</p>${html}</body>`)).toBe('visível');
+  });
+
+  it('texto com cor diferente do fundo continua visível', () => {
+    expect(htmlToText('<div style="background:#000"><p style="color:#fff">claro sobre escuro</p></div>')).toBe('claro sobre escuro');
+    expect(htmlToText('<p style="color:#333">cinza</p>')).toBe('cinza');
   });
 
   it('details aberto e o summary do fechado são visíveis', () => {
