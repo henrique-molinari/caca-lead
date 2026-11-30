@@ -72,13 +72,17 @@ flowchart TD
     A["URL do site ou repositório"] --> B["Entender o produto<br/>perfil do cliente ideal"]
     B --> C["Gerar consultas nos 5 ângulos<br/>demanda, dor, gambiarra, troca, momento"]
     C --> D["Coletar candidatos nas fontes<br/>web, GitHub, HN, Stack Exchange"]
-    D --> T["Triagem em código<br/>robô, dono do produto, menor ou tema sensível, supressão"]
+    D --> T["Triagem barata em código<br/>robô, dono do produto, supressão"]
     T -->|"reprovado"| X["Descartar<br/>só o motivo é guardado"]
     T -->|"passou"| E["Verificação em código<br/>autor e trecho existem na fonte?"]
     E -->|"não"| X
-    E -->|"sim"| F["Pontuação 0 a 100<br/>entra com 50 ou mais e sinal com trecho"]
-    F --> G["Contatos por código<br/>só o site declarado no perfil do lead"]
-    G --> H["Deduplicação e nova checagem<br/>de supressão por domínio"]
+    E -->|"sim"| S["Sinais do modelo e descarte<br/>de menor, tema sensível e supressão"]
+    S -->|"reprovado"| X
+    S -->|"passou"| F["Pontuação 0 a 100<br/>entra com 50 ou mais e sinal com trecho"]
+    F --> R["Nova checagem de supressão<br/>pelo domínio do site declarado"]
+    R --> G["Contatos por código<br/>só o site declarado no perfil do lead"]
+    G --> M["Descarta se o e-mail extraído<br/>estiver suprimido"]
+    M --> H["Deduplicação"]
     H --> I{"Meta de 20 leads<br/>atingida?"}
     I -->|"não, e ainda há rodada e limite"| C
     I -->|"sim: continua até 2 rodadas sem lead novo ou limite"| C

@@ -46,7 +46,8 @@ Sem código, dependência nova, segredo ou dado pessoal. O `.env` e o `.env.exam
 
 ## 9. Parecer do revisor
 v1: REPROVADO (4 imprecisões: R1 média, R2 a R4). Correções aplicadas na v2: R1 contato vem só do site declarado no perfil público do lead (link de post nunca é usado), R2 progresso alinhado ao `ProgressPanel`, R3 diagrama do fluxo reordenado (triagem antes da verificação e da pontuação; deduplicação e recheck por domínio depois dos contatos; renderização revalidada com mermaid-cli), R4 comportamento 400 do web search marcado como NÃO VERIFICADO (baseado na documentação).
-v2: (pendente)
+v2: REPROVADO (R3 ainda parcial: ordem real do orquestrador é triagem barata, verificação, sinais do modelo com descarte de menor/sensível e supressão, pontuação, recheck por domínio, contatos, e-mail suprimido, dedupe). Correção aplicada no diagrama e revalidada com mermaid-cli.
+v3: (pendente)
 
 ## 10. Status
 Rascunho
