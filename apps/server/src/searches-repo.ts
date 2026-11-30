@@ -1,6 +1,7 @@
 /** Persistência das buscas e leads (SQLite, consultas parametrizadas). Descartes: só contagem por motivo. */
 import type { DatabaseSync } from 'node:sqlite';
 import { LeadSchema, SearchProgressSchema, SearchStatusSchema, type Lead, type Search, type SearchProgress, type SearchStatus } from '@caca-lead/shared';
+import { scrubWal } from './db.js';
 
 export interface SearchStats {
   /** Descartes por motivo (somente contagem; nenhum identificador). */
@@ -94,7 +95,9 @@ export class SearchRepo {
   }
 
   delete(id: string): boolean {
-    return Number(this.#db.prepare('DELETE FROM searches WHERE id = ?').run(id).changes) > 0;
+    const removed = Number(this.#db.prepare('DELETE FROM searches WHERE id = ?').run(id).changes) > 0;
+    scrubWal(this.#db);
+    return removed;
   }
 
   /** Buscas que ficaram "running" por queda do processo viram "failed" ao iniciar. */

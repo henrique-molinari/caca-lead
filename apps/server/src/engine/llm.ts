@@ -105,6 +105,11 @@ export interface LlmClient {
   usage(): LlmUsage;
 }
 
+/** Estimativa conservadora dos tokens de entrada: caracteres de system + messages (+ tools) / 3. */
+export function estimateInputTokens(p: Pick<MessageParams, 'system' | 'messages' | 'tools'>): number {
+  return Math.ceil((p.system.length + JSON.stringify(p.messages).length + JSON.stringify(p.tools ?? []).length) / 3);
+}
+
 export type LlmErrorCode = 'saida_invalida' | 'limite_chamadas' | 'limite_tokens' | 'falha_chamada' | 'web_search_erro' | 'limite_buscas_web';
 export class LlmError extends Error {
   readonly code: LlmErrorCode;
@@ -208,7 +213,7 @@ export class AnthropicLlmClient implements LlmClient {
   readonly #maxTokens: number;
   readonly #maxWeb: number;
   readonly #signal: AbortSignal | undefined;
-  /** Tokens de saída reservados (max_tokens) por chamadas em voo. */
+  /** Tokens reservados (saída máxima + entrada estimada) por chamadas em voo. */
   #reservedTokens = 0;
   /** Buscas web usadas + reservadas por chamadas em voo (teto rígido). */
   #webCommitted = 0;
@@ -235,14 +240,16 @@ export class AnthropicLlmClient implements LlmClient {
     if (this.#usage.inputTokens + this.#usage.outputTokens + this.#reservedTokens >= this.#maxTokens) throw new LlmError('limite_tokens');
     if (this.#signal?.aborted) throw new LlmError('falha_chamada', 'busca encerrada');
     this.#usage.calls += 1;
-    this.#reservedTokens += params.max_tokens;
+    // reserva a saída máxima e a entrada estimada (caracteres / 3) enquanto a chamada está em voo
+    const reserve = params.max_tokens + estimateInputTokens(params);
+    this.#reservedTokens += reserve;
     let r: MessageResult;
     try {
       r = await this.#api.create(params, this.#signal ? { signal: this.#signal } : undefined);
     } catch {
       throw new LlmError('falha_chamada', 'falha na chamada ao modelo');
     } finally {
-      this.#reservedTokens -= params.max_tokens;
+      this.#reservedTokens -= reserve;
     }
     this.#usage.inputTokens += r.usage?.input_tokens ?? 0;
     this.#usage.outputTokens += r.usage?.output_tokens ?? 0;

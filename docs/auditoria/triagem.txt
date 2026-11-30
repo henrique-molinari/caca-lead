@@ -1,0 +1,26 @@
+
+== Arquivos que executam ou instruem agentes/IDE
+CLAUDE.md
+.claude\settings.json
+.claude\agents\revisor-seguranca.md
+.claude\agents\frontend.md
+.claude\agents\executor.md
+.claude\agents\backend.md
+.claude\skills\padrao-pr\SKILL.md
+.claude\skills\seguranca-mm\SKILL.md
+.claude\skills\pesquisa-leads\SKILL.md
+
+== Hooks e configuracoes de alto risco
+.\.claude\settings.json:17:enableAllProjectMcpServers
+
+== Scripts executados na instalacao de pacotes
+
+== Workflows com gatilhos privilegiados
+
+== Baixar-e-executar / ofuscacao (arquivo:linha)
+
+== Unicode invisivel ou bidirecional (injecao oculta / Trojan Source)
+
+== Arquivos sensiveis versionados
+
+Triagem concluida. Qualquer achado acima exige leitura humana.

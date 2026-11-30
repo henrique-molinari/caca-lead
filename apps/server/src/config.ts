@@ -16,7 +16,7 @@ const positiveInt = z.coerce.number().int().positive();
 const EnvSchema = z.object({
   // obrigatórias, sem valor padrão
   ANTHROPIC_API_KEY: z.string().min(1),
-  APP_PASSWORD: z.string().min(12),
+  APP_PASSWORD: z.string().min(15), // NIST 800-63B-4: mínimo de 15 caracteres para senha de fator único
   SESSION_SECRET: z.string().min(32),
   // opcionais
   GITHUB_API_TOKEN: z.string().min(1).optional(),

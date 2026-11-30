@@ -380,9 +380,10 @@ export class SafeFetchClient {
         };
         const location = rh['location'];
         if (REDIRECT_STATUS.has(status) && location) {
-          res.resume();
-          res.on('end', () => finish(() => resolve({ status, headers: rh, body: Buffer.alloc(0), redirect: location })));
-          res.on('error', () => finish(() => reject(new SafeFetchError('connection_failed'))));
+          // o corpo de um redirect não interessa (e pode ser infinito): não é lido, a conexão é encerrada
+          finish(() => resolve({ status, headers: rh, body: Buffer.alloc(0), redirect: location }));
+          res.destroy();
+          req.destroy();
           return;
         }
         if (enc && enc !== 'identity' && !decoder) return fail('content_encoding_not_supported');

@@ -228,6 +228,24 @@ describe('teto rígido de buscas web, tokens em voo e sinal de cancelamento', ()
     expect(maxUsesSeen.length).toBe(before);
   });
 
+  it('reserva também os tokens de ENTRADA estimados (caracteres/3) das chamadas em voo (MM-IA-07-1)', async () => {
+    let calls = 0;
+    const api: MessagesApi = {
+      create: () => {
+        calls++;
+        return later({ content: [{ type: 'text', text: JSON.stringify(profile) }], usage: { input_tokens: 10, output_tokens: 10 } });
+      },
+    };
+    // teto de 6000 tokens: o max_tokens de saída (2000) sozinho cabe duas vezes; a entrada de ~30000 caracteres (~10000 tokens) não
+    const llm = new AnthropicLlmClient({ messages: api, model: 'm', limits: { maxTokens: 6000 } });
+    const big = { sourceKind: 'site' as const, sourceUrl: 'https://example.com', content: 'a'.repeat(30_000) };
+    const results = await Promise.allSettled([llm.buildProfile(big), llm.buildProfile(big)]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect((rejected.reason as LlmError).code).toBe('limite_tokens');
+    expect(calls).toBe(1);
+  });
+
   it('o orçamento não usado é devolvido', async () => {
     let first = true;
     const api: MessagesApi = {

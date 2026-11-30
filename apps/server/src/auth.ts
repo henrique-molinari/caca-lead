@@ -20,38 +20,57 @@ export function passwordMatches(given: string, expected: string): boolean {
   return timingSafeEqual(sha256(given), sha256(expected));
 }
 
-/** Limite de tentativas de login falhas por IP em janela deslizante. */
+const MINUTE_MS = 60_000;
+
+/**
+ * Bloqueio progressivo de login por IP. Depois de `max` falhas seguidas, o IP é rejeitado (mesmo com a
+ * senha certa) por 1 min; cada nova falha depois do desbloqueio dobra o prazo (2, 4, 8...), com teto
+ * de `maxLockMs` (15 min). Sucesso zera. O histórico é esquecido após `forgetMs` sem falhas.
+ * Em loopback todo processo local compartilha o IP: o bloqueio é curto no início para não travar o dono.
+ */
 export class LoginLimiter {
-  readonly #failures = new Map<string, number[]>();
+  readonly #state = new Map<string, { failures: number; last: number; lockedUntil: number }>();
   readonly #max: number;
-  readonly #windowMs: number;
+  readonly #forgetMs: number;
+  readonly #maxLockMs: number;
   readonly #now: () => number;
 
-  constructor(max: number, windowMs: number, now: () => number) {
+  constructor(max: number, forgetMs: number, now: () => number, maxLockMs = 15 * MINUTE_MS) {
     this.#max = max;
-    this.#windowMs = windowMs;
+    this.#forgetMs = forgetMs;
+    this.#maxLockMs = maxLockMs;
     this.#now = now;
   }
 
-  #recent(ip: string): number[] {
-    const cutoff = this.#now() - this.#windowMs;
-    const list = (this.#failures.get(ip) ?? []).filter((t) => t > cutoff);
-    if (list.length === 0) this.#failures.delete(ip);
-    else this.#failures.set(ip, list);
-    return list;
+  #get(ip: string) {
+    const st = this.#state.get(ip);
+    if (st && this.#now() - st.last > this.#forgetMs && st.lockedUntil <= this.#now()) {
+      this.#state.delete(ip);
+      return undefined;
+    }
+    return st;
   }
 
   isBlocked(ip: string): boolean {
-    return this.#recent(ip).length >= this.#max;
+    return (this.#get(ip)?.lockedUntil ?? 0) > this.#now();
   }
 
-  fail(ip: string): void {
-    const list = this.#recent(ip);
-    list.push(this.#now());
-    this.#failures.set(ip, list);
+  /** Falha registrada; devolve a duração do bloqueio aplicado (0 = ainda sem bloqueio). */
+  fail(ip: string): number {
+    const now = this.#now();
+    const st = this.#get(ip) ?? { failures: 0, last: now, lockedUntil: 0 };
+    st.failures++;
+    st.last = now;
+    let lock = 0;
+    if (st.failures >= this.#max) {
+      lock = Math.min(this.#maxLockMs, MINUTE_MS * 2 ** (st.failures - this.#max));
+      st.lockedUntil = now + lock;
+    }
+    this.#state.set(ip, st);
+    return lock;
   }
 
   reset(ip: string): void {
-    this.#failures.delete(ip);
+    this.#state.delete(ip);
   }
 }

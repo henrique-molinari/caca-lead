@@ -9,7 +9,7 @@ import { ConfigError, loadConfig, loadEnvFileIfExists } from '../src/config.js';
 
 const valid = {
   ANTHROPIC_API_KEY: 'sk-ant-sintetica',
-  APP_PASSWORD: 'p'.repeat(14),
+  APP_PASSWORD: 'p'.repeat(16),
   SESSION_SECRET: 'x'.repeat(32),
 };
 
@@ -57,6 +57,11 @@ describe('loadConfig', () => {
       for (const v of Object.values(valid)) expect((err as ConfigError).message).not.toContain(v);
     });
   }
+
+  it('APP_PASSWORD exige no mínimo 15 caracteres (MM-AUTHN-02-1)', () => {
+    expect(() => loadConfig({ ...valid, APP_PASSWORD: 'p'.repeat(14) })).toThrow(/APP_PASSWORD/);
+    expect(loadConfig({ ...valid, APP_PASSWORD: 'p'.repeat(15) }).appPassword).toHaveLength(15);
+  });
 
   it('rejeita APP_PASSWORD curta e SESSION_SECRET curto sem mostrar o valor', () => {
     const env = { ...valid, APP_PASSWORD: 'curta', SESSION_SECRET: 'segredo-curto-aqui' };

@@ -178,6 +178,24 @@ describe('SafeFetchClient: redirecionamentos', () => {
     expect(r.text()).toContain('olá');
   });
 
+  it('corpo de redirect infinito não é lido (MM-API-08-1): segue o destino sem esperar o corpo e fecha a conexão', async () => {
+    let closed = false;
+    handlers.set('/rinf', (_req, res) => {
+      res.writeHead(302, { location: 'https://other.example.test/ok' });
+      const t = setInterval(() => res.write('x'.repeat(16 * 1024)), 1);
+      res.on('close', () => {
+        closed = true;
+        clearInterval(t);
+      });
+    });
+    const started = Date.now();
+    const r = await client().fetch('https://site.example.test/rinf', { kind: 'page' });
+    expect(r.url).toBe('https://other.example.test/ok');
+    expect(Date.now() - started).toBeLessThan(2000);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(closed).toBe(true);
+  });
+
   it('revalida cada salto: redirecionamento para host que resolve a IP privado', async () => {
     dns.set('evil.example.test', ['10.0.0.1']);
     handlers.set('/r', redirect('https://evil.example.test/ok'));

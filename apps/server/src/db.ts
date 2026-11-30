@@ -50,7 +50,11 @@ export function openDb(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON');
-  if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
+  if (path !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL');
+    // páginas apagadas são zeradas (sem isso o dado apagado segue legível no arquivo)
+    db.exec('PRAGMA secure_delete = ON');
+  }
   migrate(db);
   return db;
 }
@@ -85,6 +89,15 @@ export function copySuppressionReadOnly(path: string, target: DatabaseSync): num
     return rows.length;
   } finally {
     src.close();
+  }
+}
+
+/** Esvazia o WAL no arquivo principal e o trunca: o dado apagado não sobra em quadros antigos do -wal. */
+export function scrubWal(db: DatabaseSync): void {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch {
+    // banco em memória ou leitor concorrente: o secure_delete já zerou as páginas
   }
 }
 
@@ -169,6 +182,7 @@ export class Store {
     const now = this.#now();
     const result = this.db.prepare('DELETE FROM searches WHERE created_at < ?').run(now - days * DAY_MS);
     this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+    scrubWal(this.db);
     return Number(result.changes);
   }
 }

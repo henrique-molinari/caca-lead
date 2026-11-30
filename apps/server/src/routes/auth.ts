@@ -16,7 +16,7 @@ interface Deps {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs, demo }: Deps): void {
-  const limiter = new LoginLimiter(5, 15 * 60_000, now);
+  const limiter = new LoginLimiter(5, 60 * 60_000, now);
 
   app.get('/api/health', { config: { public: true } }, async () => ({ ok: true }));
 
@@ -24,14 +24,18 @@ export function registerAuthRoutes(app: FastifyInstance, { config, store, now, l
     const { password } = LoginRequestSchema.parse(request.body);
     const ip = request.ip;
     if (limiter.isBlocked(ip)) {
+      // eventos de segurança: só o código do evento, nunca senha, cookie ou dado pessoal
+      request.log.warn({ event: 'login_locked' }, 'evento de segurança');
       throw new HttpError(429, 'too_many_attempts', 'Muitas tentativas. Tente novamente mais tarde.');
     }
     if (!passwordMatches(password, config.appPassword)) {
-      limiter.fail(ip);
+      const lockMs = limiter.fail(ip);
+      request.log.warn({ event: 'login_failed', ...(lockMs > 0 ? { lockSeconds: Math.round(lockMs / 1000) } : {}) }, 'evento de segurança');
       await sleep(loginDelayMs);
       throw new HttpError(401, 'invalid_credentials', 'Credenciais inválidas.');
     }
     limiter.reset(ip);
+    request.log.info({ event: 'login_ok' }, 'evento de segurança');
     const id = store.createSession(SESSION_TTL_MS);
     reply.setCookie(SESSION_COOKIE, id, sessionCookieOptions(request.protocol === 'https'));
     return { ok: true };
@@ -40,6 +44,7 @@ export function registerAuthRoutes(app: FastifyInstance, { config, store, now, l
   app.post('/api/logout', async (request, reply) => {
     const id = request.cookies[SESSION_COOKIE];
     if (typeof id === 'string') store.destroySession(id);
+    request.log.info({ event: 'logout' }, 'evento de segurança');
     reply.clearCookie(SESSION_COOKIE, sessionCookieOptions(request.protocol === 'https'));
     return { ok: true };
   });
