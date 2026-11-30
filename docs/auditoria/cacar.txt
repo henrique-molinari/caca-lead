@@ -1,0 +1,27 @@
+
+[SEC-01] senha/token literal
+.\apps\web\test\app.test.tsx:20
+.\apps\server\test\config.test.ts:11
+.\apps\server\test\config.test.ts:62
+.\apps\server\test\config.test.ts:113
+.\apps\server\test\app.test.ts:88
+.\apps\server\test\helpers\app.ts:43
+.\apps\server\src\demo.ts:19
+.\apps\server\test\engine\product.test.ts:62
+.\apps\server\test\engine\connectors.test.ts:151
+.\apps\server\src\net\safe-fetch.ts:124
+
+[INJ-03] execucao de shell
+.\apps\server\src\db.ts:65
+
+[WEB-01] HTML sem codificacao
+.\docs\PROMPT-RODADA-1.txt:64
+.\docs\prs\PR-004-interface.md:43
+.\docs\DEPENDENCIAS.md:16
+.\.claude\agents\frontend.md:9
+.\apps\server\test\engine\contacts.test.ts:151
+
+[CRY-02] verificacao TLS desligada
+.\docs\SSRF.md:22
+
+Candidatos encontrados: 17

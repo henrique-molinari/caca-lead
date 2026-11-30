@@ -1,0 +1,10 @@
+osv-scanner version: 2.7.1
+osv-scalibr version: 0.5.3
+commit: 02f96a40691c2d155fdda799af436e111231e365
+built at: 2026-11-09T03:39:40Z
+Scanning dir .
+Starting filesystem walk for root: c:\
+Scanned c:\desenvolvimento\caça-lead\caca-lead\package-lock.json file and found 326 packages
+End status: 299 dirs visited, 1292 inodes visited, 1 Extract calls, 341.8218ms elapsed, 341.8188ms wall time
+
+No issues found
