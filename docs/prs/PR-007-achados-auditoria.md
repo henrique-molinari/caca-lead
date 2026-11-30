@@ -51,3 +51,7 @@ Sem dependências novas, sem superfícies novas, sem segredos no diff. O descart
 
 ## 10. Status
 Rascunho
+
+### Parecer do revisor
+APROVADO (revisor-seguranca, opus) em f2f34b7: 590 testes, semgrep/gitleaks/osv/npm audit limpos; DATA-03-1 verificado nos bytes de .sqlite/-wal/-shm; AUTHN-03-1 sem bypass por Host/X-Forwarded-For; LOG-01-1 conferido no log real do demo. Resíduo BAIXA: deleteLead (troca de duplicado) deixa o lead substituído no -wal até o próximo delete/purge.
+Status: Mergeado em development.
