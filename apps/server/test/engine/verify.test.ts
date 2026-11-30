@@ -329,11 +329,29 @@ describe('verifyCandidate (página): autoria de documento só em estrutura inequ
     ['trecho dentro de <b>/<strong>', `<article><p><strong>${Q}</strong></p></article>`],
     ['trecho em itemprop=name', `<article><span itemprop="name">${Q}</span></article>`],
     ['trecho em <footer> do article', `<article><footer>${Q}</footer></article>`],
+    ['sub-bloco com <h4> de outro nome', `<article><p>post</p><section><h4>outro</h4><p>${Q}</p></section></article>`],
+    ['sub-bloco com link de perfil /u/', `<article><p>post</p><div class="msg"><a href="/u/outro">outro</a><p>${Q}</p></div></article>`],
+    ['sub-bloco com link /users/', `<article><section class="s"><a href="https://x.example/users/42">42</a><p>${Q}</p></section></article>`],
+    ['sub-bloco com link /@', `<article><section class="s"><a href="/@outro">o</a><p>${Q}</p></section></article>`],
+    ['sub-bloco com link /profile', `<article><section class="s"><a href="/profile/outro">o</a><p>${Q}</p></section></article>`],
+    ['sub-bloco com mailto', `<article><section class="s"><a href="mailto:o@example.com">o</a><p>${Q}</p></section></article>`],
+    ['lista repetida com classe e links', `<article><ul class="x"><li class="y"><a>a</a> oi</li><li class="y"><a>b</a> ${Q}</li></ul></article>`],
+    ['trecho em <div> com classe (não é bloco de conteúdo)', `<article><div class="x">${Q}</div></article>`],
+    ['trecho em <td>', `<article><table><tr><td>${Q}</td></tr></table></article>`],
     ['dois <main>', `<main><p>${Q}</p></main><main><p>x</p></main>`],
     ['<article> e articleBody fora dele', `<article><p>x</p></article><div itemprop="articleBody"><p>${Q}</p></div>`],
   ])('descarta quando há ambiguidade: %s', async (_n, body) => {
     expect(await check(doc(body), 'alice')).toEqual({ ok: false, reason: 'autor_ausente' });
     expect((await check(doc(body), 'mallory')).ok).toBe(false);
+  });
+
+  it('subtítulo h2 irmão e <h1>/<h3>/<p> diretos continuam valendo', async () => {
+    for (const body of [
+      `<article><h2>Sub</h2><p>${Q}</p></article>`,
+      `<article><h1>${Q}</h1></article>`,
+      `<article><p>antes <em>${Q}</em></p></article>`,
+      `<article><h3>${Q}</h3></article>`,
+    ]) expect((await check(doc(body), 'alice')).ok).toBe(true);
   });
 
   it('articleBody único ou <main> único sem <article> valem', async () => {
