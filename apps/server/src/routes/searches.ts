@@ -67,6 +67,7 @@ export function registerSearchRoutes(app: FastifyInstance, { store, repo, orches
     mustGet(repo, id);
     await orchestrator.cancelAndWait(id);
     repo.delete(id);
+    request.log.info({ event: 'search_deleted' }, 'evento de segurança');
     return reply.code(204).send();
   });
 
@@ -86,6 +87,7 @@ export function registerSearchRoutes(app: FastifyInstance, { store, repo, orches
   app.get('/api/searches/:id/export.csv', async (request, reply) => {
     const { id } = SearchIdParamsSchema.parse(request.params);
     mustGet(repo, id);
+    request.log.info({ event: 'export', format: 'csv' }, 'evento de segurança');
     return reply
       .header('content-type', 'text/csv; charset=utf-8')
       .header('content-disposition', `attachment; filename="caca-lead-${id.slice(0, 8)}.csv"`)
@@ -95,6 +97,7 @@ export function registerSearchRoutes(app: FastifyInstance, { store, repo, orches
   app.get('/api/searches/:id/export.xlsx', async (request, reply) => {
     const { id } = SearchIdParamsSchema.parse(request.params);
     mustGet(repo, id);
+    request.log.info({ event: 'export', format: 'xlsx' }, 'evento de segurança');
     return reply
       .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('content-disposition', `attachment; filename="caca-lead-${id.slice(0, 8)}.xlsx"`)
@@ -134,6 +137,7 @@ export function registerSearchRoutes(app: FastifyInstance, { store, repo, orches
   app.post('/api/suppress', async (request) => {
     const { identifier } = SuppressRequestSchema.parse(request.body);
     store.suppress(identifier);
+    request.log.info({ event: 'suppress_added' }, 'evento de segurança'); // nunca o identificador
     return { ok: true };
   });
 }
