@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -67,6 +67,23 @@ function migrate(db: DatabaseSync): void {
       db.exec('ROLLBACK');
       throw e;
     }
+  }
+}
+
+/**
+ * Copia os hashes da lista de supressão de um arquivo SQLite real para `target`, abrindo o arquivo
+ * SOMENTE para leitura (sem migrar, sem criar). Arquivo ausente: 0. Usado pelo smoke.
+ */
+export function copySuppressionReadOnly(path: string, target: DatabaseSync): number {
+  if (!existsSync(path)) return 0;
+  const src = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = src.prepare('SELECT hash, created_at FROM suppression').all();
+    const ins = target.prepare('INSERT OR IGNORE INTO suppression (hash, created_at) VALUES (?, ?)');
+    for (const r of rows) ins.run(String(r['hash']), Number(r['created_at']));
+    return rows.length;
+  } finally {
+    src.close();
   }
 }
 

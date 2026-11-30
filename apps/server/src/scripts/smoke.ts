@@ -3,10 +3,13 @@
  * Faz uma busca REAL (usa as chaves do .env, que é carregado sozinho) e imprime APENAS contagens:
  * total, por fonte, descartes por motivo, preenchimento por coluna, tempo e tokens.
  * Nenhum nome, usuário, URL de post, trecho ou contato é impresso.
+ * Buscas e leads vão para um banco em memória; só a lista de supressão (hashes HMAC) é lida do
+ * DATA_DIR real, em modo somente leitura.
  */
 import { EXPORT_COLUMNS, type Lead } from '@caca-lead/shared';
 import { ConfigError, loadConfig, loadEnvFileIfExists } from '../config.js';
-import { Store, openDb } from '../db.js';
+import { join } from 'node:path';
+import { Store, copySuppressionReadOnly, openDb } from '../db.js';
 import { SearchOrchestrator } from '../engine/orchestrator.js';
 import { createRealProviders } from '../engine/providers.js';
 import { SearchRepo } from '../searches-repo.js';
@@ -40,6 +43,13 @@ async function main(): Promise<number> {
   }
   const db = openDb(':memory:');
   const store = new Store(db, config.sessionSecret);
+  // A lista de supressão real (DATA_DIR) é lida em modo somente leitura; buscas e leads ficam só em memória.
+  try {
+    const n = copySuppressionReadOnly(join(config.dataDir, 'caca-lead.sqlite'), db);
+    console.error(`Supressões carregadas do arquivo real: ${n}`);
+  } catch {
+    console.error('AVISO: não foi possível ler a lista de supressão do arquivo real; a busca NÃO aplica supressões.');
+  }
   const repo = new SearchRepo(db);
   const orchestrator = new SearchOrchestrator({
     providers: createRealProviders(config),
