@@ -16,7 +16,7 @@ interface Deps {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function registerAuthRoutes(app: FastifyInstance, { config, store, now, loginDelayMs, demo }: Deps): void {
-  const limiter = new LoginLimiter(5, 15 * 60_000, now);
+  const limiter = new LoginLimiter(5, 60 * 60_000, now);
 
   app.get('/api/health', { config: { public: true } }, async () => ({ ok: true }));
 
