@@ -108,7 +108,9 @@ export function Results({
             {search.status === 'incomplete' && <> (meta mínima: {minTarget})</>}.
           </>
         )}
-        {search.reason && search.status !== 'completed' && <> Motivo: {search.reason}</>}
+        {search.reason && search.status !== 'completed' && (
+          <> {search.reason.includes('Motivo:') ? search.reason : `Motivo: ${search.reason}`}</>
+        )}
       </p>
 
       {error && (
