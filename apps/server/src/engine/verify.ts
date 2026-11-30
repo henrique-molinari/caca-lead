@@ -107,15 +107,44 @@ function documentContainer(root: HtmlElement): HtmlElement | null {
   return outer.length === 1 ? (outer[0] as HtmlElement) : null;
 }
 
-/** O trecho está no corpo do contêiner, fora de blocos com nome próprio ou invólucros anônimos? */
+const HEADING_NAME = /^h[1-6]$/;
+const PROFILE_HREF = /(?:^mailto:|\/u\/|\/user\/|\/users\/|\/@|\/profile)/i;
+/** Blocos de conteúdo do artigo onde o trecho pode estar (além do próprio contêiner). */
+const CONTENT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote']);
+const INLINE_TAGS = new Set(['span', 'em', 'i', 'u', 'mark', 'small', 'sub', 'sup', 'code', 'abbr', 's', 'del', 'ins', 'a', 'q']);
+
+/** Elemento que indica um bloco com nome próprio (autor de outro texto): b, strong, cite, h2-h6, link de perfil/mailto. */
+const NICK_CLASS = /(?:^|[\s_-])(nick|nickname|user|username|name|handle|who|by|from|poster|writer|commenter|reply|screen-?name|display-?name|login)(?:$|[\s_-])/i;
+const hasNickClass = (el: HtmlElement): boolean => NICK_CLASS.test(el.attrs['class'] ?? '') || NICK_CLASS.test(el.attrs['id'] ?? '');
+
+function isNamedBlock(d: HtmlElement, repeatedList: boolean): boolean {
+  if (hasNickClass(d) || d.tag === 'dl' || d.tag === 'dt') return true;
+  if (d.tag === 'img' && (d.attrs['alt'] ?? '').trim() !== '') return true;
+  if (NAME_TAGS.has(d.tag) || HEADING_NAME.test(d.tag) || /^(name|author)$/i.test(d.attrs['itemprop'] ?? '')) return true;
+  // qualquer link com href que não seja âncora interna (#) pode ser o nome de outra pessoa: na dúvida, descarta
+  if (d.tag === 'a') {
+    const href = (d.attrs['href'] ?? '').trim();
+    return repeatedList || PROFILE_HREF.test(href) || (href !== '' && !href.startsWith('#'));
+  }
+  return false;
+}
+
+/** O trecho está num sub-bloco de conteúdo do contêiner, fora de blocos com nome próprio ou invólucros anônimos? */
 function cleanInside(q: HtmlElement, container: HtmlElement): boolean {
+  // o trecho precisa estar em p, h1-h6, li ou blockquote (ou no próprio contêiner), ignorando marcação em linha
+  let block: HtmlElement = q;
+  while (block !== container && INLINE_TAGS.has(block.tag) && block.parent) block = block.parent;
+  if (block !== container && !CONTENT_TAGS.has(block.tag)) return false;
   for (let n: HtmlElement | null = q; n && n !== container; n = n.parent) {
     if (NAME_TAGS.has(n.tag) || /^(name|author)$/i.test(n.attrs['itemprop'] ?? '')) return false;
+    if (n.tag === 'dl' || n.tag === 'dt' || n.tag === 'dd' || hasNickClass(n)) return false;
     if (ANON_WRAPPERS.has(n.tag) && !n.attrs['class'] && !n.attrs['id'] && !n.attrs['itemprop']) return false;
+    const repeatedList =
+      (n.tag === 'ul' || n.tag === 'ol') && n.children.filter((c) => typeof c !== 'string' && c.tag === 'li').length > 1;
     let named = false;
     walkElements(n, (d) => {
       if (isHidden(d)) return false;
-      if (NAME_TAGS.has(d.tag) || /^(name|author)$/i.test(d.attrs['itemprop'] ?? '')) named = true;
+      if (isNamedBlock(d, repeatedList)) named = true;
       return !named;
     });
     if (named) return false;

@@ -130,13 +130,31 @@ export function parseHtml(html: string, limits: { maxDepth?: number; maxNodes?: 
 
 // ---------- ocultação ----------
 
+/** font-size de até 2px (ou equivalente em pt, em, rem, %) é ilegível: oculto. */
+function tinyFont(c: string): boolean {
+  const m = /(?:^|;)font-size:(\d*\.?\d+)(px|pt|em|rem|%)?(?:;|$)/.exec(c);
+  if (!m) return false;
+  const v = Number(m[1]);
+  switch (m[2]) {
+    case 'pt':
+      return v <= 1.5;
+    case 'em':
+    case 'rem':
+      return v <= 0.125;
+    case '%':
+      return v <= 12.5;
+    default:
+      return v <= 2;
+  }
+}
+
 /** CSS (inline ou corpo de regra) que esconde o elemento. */
 export function declHides(css: string): boolean {
   const c = css.toLowerCase().replace(/\/\*[\s\S]*?\*\//g, '').replace(/!important/g, '').replace(/\s+/g, '');
   if (/(?:^|;)display:none(?:;|$)/.test(c)) return true;
   if (/(?:^|;)visibility:(?:hidden|collapse)(?:;|$)/.test(c)) return true;
   if (/(?:^|;)opacity:0(?:\.0+)?(?:;|$)/.test(c)) return true;
-  if (/(?:^|;)font-size:0(?:px|em|rem|pt|%)?(?:;|$)/.test(c)) return true;
+  if (tinyFont(c)) return true;
   if (/(?:^|;)(?:text-indent|left|right|top|bottom|margin-left|margin-right|margin-top):-\d{3,}/.test(c)) return true;
   if (/(?:^|;)clip:rect\(0/.test(c) || /(?:^|;)clip-path:inset\((?:50|100)%/.test(c)) return true;
   if (/overflow:hidden/.test(c) && /(?:^|;)(?:max-)?(?:height|width):[01](?:px)?(?:;|$)/.test(c)) return true;
@@ -185,9 +203,29 @@ function lowContrast(el: HtmlElement): boolean {
   const fg = normColor(color);
   for (let n: HtmlElement | null = el; n; n = n.parent) {
     const bg = bgColor(n);
-    if (bg) return bg === fg;
+    if (bg) return bg === fg || contrastRatio(fg, bg) < MIN_CONTRAST;
   }
-  return fg === '#ffffff';
+  return fg === '#ffffff' || contrastRatio(fg, '#ffffff') < MIN_CONTRAST;
+}
+
+/** Razão de contraste (WCAG) abaixo disto: texto praticamente invisível quando as duas cores são declaradas. */
+const MIN_CONTRAST = 1.05;
+
+function luminance(hex: string): number | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(hex);
+  if (!m) return null;
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => {
+    const c = parseInt(h ?? '0', 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return Infinity;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
 const HIDDEN_CLASSES = new Set([

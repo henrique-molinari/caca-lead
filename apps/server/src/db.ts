@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { suppressionKeys } from './suppression.js';
 
 const MIGRATIONS: readonly string[] = [
   `
@@ -70,6 +71,23 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+/**
+ * Copia os hashes da lista de supressão de um arquivo SQLite real para `target`, abrindo o arquivo
+ * SOMENTE para leitura (sem migrar, sem criar). Arquivo ausente: 0. Usado pelo smoke.
+ */
+export function copySuppressionReadOnly(path: string, target: DatabaseSync): number {
+  if (!existsSync(path)) return 0;
+  const src = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = src.prepare('SELECT hash, created_at FROM suppression').all();
+    const ins = target.prepare('INSERT OR IGNORE INTO suppression (hash, created_at) VALUES (?, ?)');
+    for (const r of rows) ins.run(String(r['hash']), Number(r['created_at']));
+    return rows.length;
+  } finally {
+    src.close();
+  }
+}
+
 const sha256Hex = (s: string): string => createHash('sha256').update(s).digest('hex');
 const SESSION_ID_RE = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
@@ -124,18 +142,24 @@ export class Store {
 
   // ---- supressão (HMAC do identificador normalizado, com SESSION_SECRET) ----
 
-  #suppressionHash(identifier: string): string {
-    return createHmac('sha256', this.#secret).update(`suppress:${normalizeIdentifier(identifier)}`).digest('hex');
+  #suppressionHash(key: string): string {
+    return createHmac('sha256', this.#secret).update(`suppress:${key}`).digest('hex');
   }
 
+  /** Grava o HMAC de cada forma normalizada do identificador (e-mail, URL, @usuário, usuário, domínio). */
   suppress(identifier: string): void {
-    this.db
-      .prepare('INSERT OR IGNORE INTO suppression (hash, created_at) VALUES (?, ?)')
-      .run(this.#suppressionHash(identifier), this.#now());
+    const ins = this.db.prepare('INSERT OR IGNORE INTO suppression (hash, created_at) VALUES (?, ?)');
+    for (const key of suppressionKeys(identifier)) ins.run(this.#suppressionHash(key), this.#now());
   }
 
+  /** Uma chave já normalizada (ver suppression.ts) está na lista? */
+  isSuppressedKey(key: string): boolean {
+    return this.db.prepare('SELECT 1 AS x FROM suppression WHERE hash = ?').get(this.#suppressionHash(key)) !== undefined;
+  }
+
+  /** Identificador puro (usuário ou domínio), como antes. */
   isSuppressed(identifier: string): boolean {
-    return this.db.prepare('SELECT 1 AS x FROM suppression WHERE hash = ?').get(this.#suppressionHash(identifier)) !== undefined;
+    return this.isSuppressedKey(normalizeIdentifier(identifier));
   }
 
   // ---- retenção ----

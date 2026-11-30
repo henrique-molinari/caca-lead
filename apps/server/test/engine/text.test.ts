@@ -41,6 +41,12 @@ describe('htmlToText: só o texto visível', () => {
     ['branco sobre fundo do ancestral branco', '<div style="background:#ffffff"><p style="color:#fff">segredo oculto</p></div>'],
     ['branco sobre branco (sem fundo declarado)', '<p style="color:#FFFFFF">segredo oculto</p>'],
     ['comentário com tags', '<!-- <p>segredo oculto</p> -->'],
+    ['font-size 1px', '<div style="font-size:1px">segredo oculto</div>'],
+    ['font-size 2px', '<div style="font-size: 2px">segredo oculto</div>'],
+    ['font-size 0.1em', '<div style="font-size:0.1em">segredo oculto</div>'],
+    ['contraste quase nulo (#fefefe sobre #fff)', '<div style="background:#fff;color:#fefefe">segredo oculto</div>'],
+    ['contraste quase nulo (cinza sobre cinza)', '<div style="background:#777777;color:#787878">segredo oculto</div>'],
+    ['contraste quase nulo (#fefefe sem fundo declarado)', '<p style="color:#fefefe">segredo oculto</p>'],
   ])('remove %s', (_n, html) => {
     expect(htmlToText(`<body><p>visível</p>${html}</body>`)).toBe('visível');
   });
@@ -48,6 +54,9 @@ describe('htmlToText: só o texto visível', () => {
   it('texto com cor diferente do fundo continua visível', () => {
     expect(htmlToText('<div style="background:#000"><p style="color:#fff">claro sobre escuro</p></div>')).toBe('claro sobre escuro');
     expect(htmlToText('<p style="color:#333">cinza</p>')).toBe('cinza');
+    expect(htmlToText('<p style="font-size:12px">pequeno legível</p>')).toBe('pequeno legível');
+    expect(htmlToText('<p style="font-size:3px">três px</p>')).toBe('três px');
+    expect(htmlToText('<div style="background:#fff;color:#767676">cinza médio</div>')).toBe('cinza médio');
   });
 
   it('details aberto e o summary do fechado são visíveis', () => {

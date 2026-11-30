@@ -70,6 +70,12 @@ const TITLE: Record<string, string> = {
   failed: 'Busca não concluída',
 };
 
+/** O motivo do servidor pode já trazer "Foram encontrados N ... (meta: M). Motivo: ..."; aqui só fica o motivo. */
+function reasonSentence(reason: string): string {
+  const i = reason.indexOf('Motivo:');
+  return i >= 0 ? reason.slice(i) : `Motivo: ${reason}`;
+}
+
 export function Results({
   search,
   leads,
@@ -108,9 +114,7 @@ export function Results({
             {search.status === 'incomplete' && <> (meta mínima: {minTarget})</>}.
           </>
         )}
-        {search.reason && search.status !== 'completed' && (
-          <> {search.reason.includes('Motivo:') ? search.reason : `Motivo: ${search.reason}`}</>
-        )}
+        {search.reason && search.status !== 'completed' && <> {reasonSentence(search.reason)}</>}
       </p>
 
       {error && (

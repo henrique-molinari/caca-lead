@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Store, openDb } from '../src/db.js';
+import { Store, copySuppressionReadOnly, openDb } from '../src/db.js';
 
 let dir: string;
 let store: Store;
@@ -111,5 +112,58 @@ describe('retenção', () => {
     now += 5000;
     store.purgeOlderThan(30);
     expect(rawSessionIds()).toHaveLength(0);
+  });
+});
+
+describe('copySuppressionReadOnly (usado pelo smoke)', () => {
+  it('copia só os hashes de supressão do arquivo real para o banco em memória, sem alterar o arquivo', () => {
+    const d = mkdtempSync(join(tmpdir(), 'cl-sup-'));
+    try {
+      const file = join(d, 'real.sqlite');
+      const real = new Store(openDb(file), 'segredo-de-teste-com-mais-de-32-caracteres');
+      real.suppress('@Fulana_Demo');
+      real.db.close();
+      const mem = new Store(openDb(':memory:'), 'segredo-de-teste-com-mais-de-32-caracteres');
+      expect(copySuppressionReadOnly(file, mem.db)).toBe(1);
+      expect(mem.isSuppressed('fulana_demo')).toBe(true);
+      expect(mem.isSuppressed('outra')).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('não altera o arquivo real (nem o -wal/-shm): bytes idênticos antes e depois', () => {
+    const d = mkdtempSync(join(tmpdir(), 'cl-sup-'));
+    let real: Store | undefined;
+    try {
+      const file = join(d, 'real.sqlite');
+      real = new Store(openDb(file), 'segredo-de-teste-com-mais-de-32-caracteres-xx');
+      real.suppress('@Fulana_Demo');
+      real.suppress('pessoa@empresa.example.org');
+      const snap = (): string =>
+        readdirSync(d)
+          .filter((f) => !f.endsWith('-shm')) // índice de memória compartilhada do WAL: não contém dados
+          .sort()
+          .map((f) => `${f}:${createHash('sha256').update(readFileSync(join(d, f))).digest('hex')}`)
+          .join('|');
+      const before = snap();
+      const mem = openDb(':memory:');
+      expect(copySuppressionReadOnly(file, mem)).toBeGreaterThan(2);
+      expect(snap()).toBe(before);
+    } finally {
+      real?.db.close();
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('arquivo inexistente: devolve 0 e não cria nada', () => {
+    const d = mkdtempSync(join(tmpdir(), 'cl-sup-'));
+    try {
+      const mem = openDb(':memory:');
+      expect(copySuppressionReadOnly(join(d, 'nao-existe.sqlite'), mem)).toBe(0);
+      expect(existsSync(join(d, 'nao-existe.sqlite'))).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 });

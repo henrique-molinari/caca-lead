@@ -234,6 +234,19 @@ describe('resultados', () => {
     expect(summary).toHaveTextContent('Motivo: Fontes esgotadas com 7 leads verificados.');
   });
 
+  it('motivo do servidor com contagem e meta não repete o número na faixa', async () => {
+    stubFetch(
+      finishedRoutes(
+        makeSearch({ status: 'incomplete', leadCount: 7, reason: 'Foram encontrados 7 leads verificados (meta: 20). Motivo: as fontes se esgotaram. Nenhum lead foi completado com dados fracos.' }),
+        [makeLead()],
+      ),
+    );
+    render(<App />);
+    const summary = await screen.findByText(/leads verificados encontrados/);
+    expect(summary.textContent).toBe('7 leads verificados encontrados (meta mínima: 20). Motivo: as fontes se esgotaram. Nenhum lead foi completado com dados fracos.');
+    expect(summary.textContent).not.toMatch(/Foram encontrados/);
+  });
+
   it('sem leads mostra estado vazio; falha ao carregar leads mostra erro', async () => {
     stubFetch(finishedRoutes(makeSearch({ leadCount: 0 }), []));
     const { unmount } = render(<App />);

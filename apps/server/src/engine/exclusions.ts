@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { normalizeIdentifier } from '../db.js';
+import { anySuppressed, candidateKeys, type SuppressionList } from '../suppression.js';
 import { hostOf } from './text.js';
 import type { AuthorProfile, DiscardReason, OwnerIdentity, Platform } from './types.js';
 
@@ -40,9 +41,7 @@ export function isProductOwner(c: { username: string; websiteUrl?: string | unde
 export const SafetyFlagsSchema = z.object({ minor_suspected: z.boolean(), sensitive_topic: z.boolean() }).strict();
 export type SafetyFlags = z.infer<typeof SafetyFlagsSchema>;
 
-export interface SuppressionList {
-  isSuppressed(identifier: string): boolean;
-}
+export type { SuppressionList };
 
 export interface ScreenInput {
   platform: Platform;
@@ -50,6 +49,9 @@ export interface ScreenInput {
   accountType?: AuthorProfile['accountType'] | undefined;
   websiteUrl?: string | undefined;
   orgDomain?: string | undefined;
+  /** Para platform web: o host do post também é confrontado com a supressão. */
+  postUrl?: string | undefined;
+  emails?: readonly string[] | undefined;
   flags: unknown;
 }
 
@@ -64,10 +66,12 @@ export function screenCandidate(c: ScreenInput, deps: ScreenDeps): DiscardReason
   if (isProductOwner(c, deps.owner)) return 'dono_do_produto';
   const flags = SafetyFlagsSchema.safeParse(c.flags);
   if (!flags.success || flags.data.minor_suspected || flags.data.sensitive_topic) return 'menor_ou_sensivel';
-  const ids = [c.username];
-  const siteHost = c.websiteUrl ? hostOf(c.websiteUrl) : null;
-  if (siteHost) ids.push(siteHost);
-  if (c.orgDomain) ids.push(c.orgDomain.toLowerCase().replace(/^www\./, ''));
-  if (ids.some((id) => deps.suppression.isSuppressed(id))) return 'suprimido';
+  const keys = candidateKeys({
+    platform: c.platform,
+    username: c.username,
+    emails: c.emails,
+    domains: [c.websiteUrl ? hostOf(c.websiteUrl) : null, c.orgDomain, c.platform === 'web' && c.postUrl ? hostOf(c.postUrl) : null],
+  });
+  if (anySuppressed(deps.suppression, keys)) return 'suprimido';
   return null;
 }
