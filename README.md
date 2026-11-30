@@ -39,7 +39,7 @@ Funcionalidades:
 - Cinco ângulos de busca (demanda explícita, dor, gambiarra, troca, momento), consultas em português e inglês, em rodadas sucessivas.
 - Meta mínima de 20 leads verificados por busca (`MIN_LEADS_TARGET`). Se as fontes se esgotarem antes, a aplicação mostra o número real e o motivo (busca **incompleta**); ela não afrouxa a verificação para chegar à meta.
 - Pontuação de 0 a 100 determinística (o modelo só dá notas de 0 a 5; o código calcula), deduplicação e descarte de menores e de temas sensíveis.
-- Contatos extraídos por código, só de site profissional ligado ao lead por link explícito.
+- Contatos extraídos por código, só do site declarado no perfil público do próprio lead.
 - Exportação em CSV e XLSX com neutralização de fórmulas.
 - Progresso ao vivo (SSE), cancelamento, exclusão da busca, lista de supressão e retenção automática (padrão 30 dias).
 - Limites de gasto configuráveis por busca (leads, buscas na web, minutos, chamadas ao modelo e tokens).
@@ -72,11 +72,13 @@ flowchart TD
     A["URL do site ou repositório"] --> B["Entender o produto<br/>perfil do cliente ideal"]
     B --> C["Gerar consultas nos 5 ângulos<br/>demanda, dor, gambiarra, troca, momento"]
     C --> D["Coletar candidatos nas fontes<br/>web, GitHub, HN, Stack Exchange"]
-    D --> E["Verificação em código<br/>autor e trecho existem na fonte?"]
-    E -->|"não"| X["Descartar<br/>só o motivo é guardado"]
+    D --> T["Triagem em código<br/>robô, dono do produto, menor ou tema sensível, supressão"]
+    T -->|"reprovado"| X["Descartar<br/>só o motivo é guardado"]
+    T -->|"passou"| E["Verificação em código<br/>autor e trecho existem na fonte?"]
+    E -->|"não"| X
     E -->|"sim"| F["Pontuação 0 a 100<br/>entra com 50 ou mais e sinal com trecho"]
-    F --> G["Contatos por código<br/>só site profissional do lead"]
-    G --> H["Supressão, deduplicação<br/>e descarte de menores e temas sensíveis"]
+    F --> G["Contatos por código<br/>só o site declarado no perfil do lead"]
+    G --> H["Deduplicação e nova checagem<br/>de supressão por domínio"]
     H --> I{"Meta de 20 leads<br/>atingida?"}
     I -->|"não, e ainda há rodada e limite"| C
     I -->|"sim: continua até 2 rodadas sem lead novo ou limite"| C
@@ -160,7 +162,7 @@ O servidor lê o `.env` da pasta onde é iniciado, sem sobrescrever variáveis j
 
 ### Como obter as chaves
 
-- **`ANTHROPIC_API_KEY`**: crie uma chave no Console da Anthropic (https://platform.claude.com). Use uma chave dedicada a este projeto, com teto de gasto. O custo vem dos tokens e das buscas na web: **confira os preços atuais no console do provedor** (este README não informa valores) e use os `LIMIT_*` como teto de gasto por busca. A ferramenta de busca na web precisa estar habilitada para a sua organização no Console; se estiver desabilitada, a API responde 400 e a fonte web fica indisponível (ver [Solução de problemas](#8-solução-de-problemas)).
+- **`ANTHROPIC_API_KEY`**: crie uma chave no Console da Anthropic (https://platform.claude.com). Use uma chave dedicada a este projeto, com teto de gasto. O custo vem dos tokens e das buscas na web: **confira os preços atuais no console do provedor** (este README não informa valores) e use os `LIMIT_*` como teto de gasto por busca. A ferramenta de busca na web precisa estar habilitada para a sua organização no Console; se estiver desabilitada, a documentação do provedor indica que a API responde 400 e o código trata isso como fonte web indisponível (comportamento baseado na documentação, NÃO VERIFICADO contra a API real; ver [docs/FONTES.md](docs/FONTES.md) e [Solução de problemas](#8-solução-de-problemas)).
 - **`GITHUB_API_TOKEN`** (opcional): gere um token em https://github.com/settings/tokens (documentação: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). A aplicação só lê dados públicos; conceda o mínimo de permissões. Sem token, a busca de discussões é pulada e os limites da API são menores (ver [docs/FONTES.md](docs/FONTES.md)).
 - **`STACKEXCHANGE_KEY`** (opcional): registre um aplicativo no Stack Apps (https://stackapps.com; documentação da API: https://api.stackexchange.com/docs; o caminho exato do cadastro não foi conferido nesta sessão). Os valores exatos de cota não foram verificados (NÃO VERIFICADO, ver [docs/FONTES.md](docs/FONTES.md)).
 - **`SESSION_SECRET`**: gere um valor aleatório de 64 caracteres hexadecimais:
@@ -182,7 +184,7 @@ O arquivo `.env.example` é bloqueado ao agente que preparou este repositório, 
 
 ![Tela de login](docs/img/01-login.png)
 
-**2. Informar a URL.** Cole a URL do site ou de um repositório público do GitHub (`https://github.com/dono/repositorio`) e clique em **Buscar leads**. Só uma busca roda por vez. Acompanhe o progresso (etapa, leads, buscas na web, chamadas, tokens, tempo) e use **Cancelar** se quiser; os leads já verificados são mantidos.
+**2. Informar a URL.** Cole a URL do site ou de um repositório público do GitHub (`https://github.com/dono/repositorio`) e clique em **Buscar leads**. Só uma busca roda por vez. Acompanhe o progresso (etapa e porcentagem, leads verificados, fontes consultadas, candidatos, verificados e tempo) e use **Cancelar** se quiser; os leads já verificados são mantidos.
 
 **3. Ver os resultados.** A busca termina como concluída (meta atingida) ou incompleta. Leads vêm ordenados por pontuação. Campos sem fonte válida aparecem como "—".
 
@@ -213,7 +215,7 @@ Todas as células são texto. Valores que começam com `=`, `+`, `-`, `@`, tabul
 ### Por que há contatos vazios
 
 Contato é só profissional e publicado pelo próprio titular para ser contatado. As regras, no código (`apps/server/src/engine/contacts.ts`):
-- só de site da organização ou site profissional **ligado ao lead por link explícito** da fonte (campo de site do perfil público ou link no post);
+- só do site (da organização ou profissional) **declarado no perfil público do próprio lead**; links dentro de posts nunca são usados como fonte de contato;
 - lê apenas `mailto:`, `tel:` e dados estruturados (schema.org) em páginas públicas, respeitando `robots.txt`;
 - nunca deduz e-mail (`nome@dominio`), nunca cruza por nome nem usa base de terceiros;
 - nunca usa e-mail ou telefone do GitHub nem de commits (os termos do GitHub vedam uso para contato não solicitado);
@@ -338,7 +340,7 @@ Quem opera a ferramenta é o controlador dos dados exportados. O tratamento est�
 | Login responde 429 (`too_many_attempts`) | 5 falhas seguidas; bloqueio progressivo de 1 a 15 min | Aguarde. Reiniciar o processo zera o contador (fica em memória) |
 | Busca "incompleta" | Menos de 20 leads verificados (limites atingidos, fontes esgotadas ou indisponíveis) | Leia o motivo na faixa; amplie `LIMIT_*` conscientemente (aumenta o gasto) ou aceite o número real. Não há como afrouxar a verificação |
 | Aviso "A fonte X falhou (rate_limited / unavailable ...)" | Limite de taxa ou bloqueio da fonte | A busca segue com as outras fontes. Informe `GITHUB_API_TOKEN` e `STACKEXCHANGE_KEY` para limites maiores; tente mais tarde |
-| Sem leads da fonte web | Web search não habilitado na organização, ou domínio/página bloqueados por `robots.txt` | No Console da Anthropic, habilite a ferramenta de busca na web para a organização (a API responde 400 e a fonte fica indisponível) |
+| Sem leads da fonte web | Web search não habilitado na organização, ou domínio/página bloqueados por `robots.txt` | No Console da Anthropic, habilite a ferramenta de busca na web para a organização (baseado na documentação do provedor, NÃO VERIFICADO com a API real: a API responderia 400 e a fonte ficaria indisponível) |
 | Erro ou busca que falha logo no início com chave configurada | Chave inválida, revogada ou sem crédito | Confira a chave e o saldo no Console. A mensagem exata de erro de chave na interface: NÃO VERIFICADO (só foi testado com provedores simulados) |
 | `vitest` falha com "failed to find the current suite" no Git Bash | O diretório atual tem a letra do drive em minúscula (`c:\...`), e o vitest carrega o mesmo módulo duas vezes | Entre na pasta com `cd "C:/..."` (maiúscula) ou rode no PowerShell |
 | Erro sobre `node:sqlite` ou versão do Node | Node abaixo de 24 | Instale o Node 24 ou superior (`node --version`) |
