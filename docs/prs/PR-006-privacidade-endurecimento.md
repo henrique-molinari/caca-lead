@@ -13,6 +13,7 @@ Registra o tratamento de dados pessoais (LGPD) a partir do que o código faz, fe
 - R2 (`engine/text.ts`): `font-size` até 2px (ou 1,5pt, 0,125em/rem, 12,5%) é oculto; cor e fundo declarados com razão de contraste WCAG < 1,05 (por exemplo `#fefefe` sobre `#fff`) são ocultos; sem fundo declarado, compara com branco.
 - Front (`Results.tsx`): a faixa mostra uma frase: "N leads verificados encontrados (meta mínima: M). Motivo: ...", sem repetir a contagem que o servidor já coloca no motivo. `docs/img/04-incompleta.png` regenerada e conferida.
 - `db.ts`: `copySuppressionReadOnly`; `smoke.ts` carrega a lista de supressão do `DATA_DIR` real em modo somente leitura (banco de buscas continua em memória; arquivo inexistente = 0, sem criar nada; falha de leitura imprime aviso em stderr).
+- Supressão alinhada ao que a tela promete (`src/suppression.ts`, `db.ts`, `engine/exclusions.ts`, `orchestrator.ts`, `SuppressForm.tsx`): e-mail (endereço + domínio, exceto provedores públicos), URL de perfil (plataforma+usuário), @usuário, usuário puro, URL de site e domínio viram chaves; só o HMAC de cada chave é gravado (chave antiga de usuário/domínio puro continua compatível). O pipeline confronta usuário, (plataforma, usuário), e-mail extraído e domínios (site, organização, com subdomínios); contato suprimido sai do lead. Testes: `test/suppression.test.ts` (e-mail, URL de perfil, @user, domínio, nada em claro) e orquestrador (contato removido; domínio descarta o lead).
 
 ## 4. Como testar
 ```
@@ -23,7 +24,7 @@ node apps/web/scripts/capturas.mjs   # opcional; regenera docs/img
 ```
 
 ## 5. Comandos executados e saída resumida real
-- `npx vitest run`: 20 arquivos, 551 testes passando (novos: 9 de R1 descartando, 1 de R1 válidos, 6 de R2 ocultos + 3 legíveis, 1 de faixa web, 2 de supressão do smoke).
+- `npx vitest run`: 21 arquivos, 563 testes passando (novos: 12 de supressão; 9 de R1 descartando, 1 de R1 válidos, 6 de R2 ocultos + 3 legíveis, 1 de faixa web, 2 de supressão do smoke).
 - `npm run typecheck`: sem erros. `npx eslint .`: sem saída (sem problemas).
 - `semgrep scan --config p/default --config .semgrep --error --metrics=off`: 268 regras, 100 arquivos, 0 findings.
 - `gitleaks git --redact`: 75 commits, no leaks found.
@@ -45,7 +46,7 @@ Nenhuma superfície nova. O smoke passa a ler (somente leitura) os hashes HMAC d
 - Caminho "chave falsa rejeitada pelo provedor" não foi exercitado de ponta a ponta: as três URLs testadas falharam antes da primeira chamada ao modelo. Por leitura, falha de chamada vira erro genérico ("Erro interno durante a busca.") sem repassar a mensagem original. Passo manual: usar um repositório com README longo e a chave falsa, e conferir resposta e log.
 - R1 ficou mais conservador: artigos com `<section>` contendo subtítulos h2-h6 ou links de perfil dentro do mesmo sub-bloco do trecho perdem a autoria por meta author (descarta na dúvida; menos leads possíveis, nunca lead falso).
 - R2 só vale quando as cores são declaradas inline em formato hex/rgb/branco/preto; nomes de cor além de `white`/`black` e CSS externo seguem fora (risco aceito em `docs/FONTES.md`).
-- Supressão: o motor casa só username e domínios, enquanto a interface fala em e-mail e link (documentado em PRIVACIDADE.md; sugerido ajustar o texto da tela ou normalizar URL e e-mail em PR futuro).
+- Supressão: lista de provedores públicos de e-mail e de hosts de plataforma é estática e incompleta; link de post sem autor identificável não suprime nada (PRIVACIDADE.md, seção 6).
 - `npm run smoke` com busca real NÃO foi executado (usa chave real); a leitura de supressão foi testada em unidade com arquivo temporário.
 - `02-progresso.png` não foi regenerada (progresso terminou rápido demais na demo); mantida a versão anterior.
 - Base legal, retenção física do SQLite (WAL) e termos do provedor de IA: NÃO VERIFICADO, passos em PRIVACIDADE.md.

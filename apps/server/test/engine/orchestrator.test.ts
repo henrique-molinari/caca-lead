@@ -195,6 +195,26 @@ describe('orquestrador: contatos por código', () => {
     expect(JSON.stringify(r.leads)).not.toContain('privado@example.com');
   });
 
+  it('contato suprimido sai do lead (e-mail em outro domínio) e domínio suprimido do site descarta o lead', async () => {
+    const site2 = 'https://studio.example.com';
+    const page = '<html><body><a href="mailto:oi@outra-org.example.net">oi</a></body></html>';
+    const mk = (): [WorldItem, FakeHttp] => {
+      const [a] = makeItems('s', 1) as [WorldItem];
+      a.profile = { websiteUrl: `${site2}/` };
+      return [a, new FakeHttp().set(`${site2}/`, reply(page))];
+    };
+    const [a1, h1] = mk();
+    const s1 = setup([new FakeConnector('github', [a1], 10, 'issue')], { maxRounds: 1, http: h1 });
+    s1.store.suppress('oi@outra-org.example.net');
+    const r1 = await run(s1);
+    expect(r1.leads).toHaveLength(1);
+    expect(r1.leads[0]).toMatchObject({ email: '', contactSources: [] });
+    const [a2, h2] = mk();
+    const s2 = setup([new FakeConnector('github', [a2], 10, 'issue')], { maxRounds: 1, http: h2 });
+    s2.store.suppress('https://studio.example.com/sobre');
+    expect((await run(s2)).leads).toHaveLength(0);
+  });
+
   it('link para terceiro no texto do post nunca vira site do lead (nenhuma busca ao terceiro)', async () => {
     const http = new FakeHttp().set('https://fornecedor.example.net/', reply('<a href="mailto:v@fornecedor.example.net">v</a>'));
     const item = { ...makeItems('t', 1)[0]!, text: 'Preciso automatizar relatórios mensais; vi https://fornecedor.example.net/ mas é caro e manual.' };

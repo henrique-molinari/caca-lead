@@ -17,7 +17,8 @@ import { HttpError } from '../errors.js';
 import { SearchRepo, emptyStats, type SearchStats } from '../searches-repo.js';
 import { extractContacts } from './contacts.js';
 import { dedupe } from './dedupe.js';
-import { isBot, isProductOwner, screenCandidate, type SuppressionList } from './exclusions.js';
+import { anySuppressed, candidateKeys, type SuppressionList } from '../suppression.js';
+import { isBot, isProductOwner, screenCandidate } from './exclusions.js';
 import { LlmError, type Angle, type LlmClient, type ProductProfile, type QueryFocus } from './llm.js';
 import { ProductError, understandProduct } from './product.js';
 import { evaluateLead } from './scoring.js';
@@ -487,7 +488,7 @@ export class SearchOrchestrator {
         a.discard('dono_do_produto');
         continue;
       }
-      if (this.#o.suppression.isSuppressed(c.username)) {
+      if (anySuppressed(this.#o.suppression, candidateKeys({ platform: c.platform, username: c.username }))) {
         a.discard('suprimido');
         continue;
       }
@@ -573,6 +574,11 @@ export class SearchOrchestrator {
       { http: a.http },
     ));
     if (contacts === null || a.shouldStop()) return;
+    // contato suprimido (e-mail ou domínio do e-mail) sai do lead; o lead em si segue se a pessoa não foi suprimida
+    if (contacts.email && anySuppressed(this.#o.suppression, candidateKeys({ platform: v.platform, username: '', emails: [contacts.email] }))) {
+      contacts.email = '';
+      contacts.contactSources = contacts.contactSources.filter((s) => s.field !== 'email');
+    }
     const lead: Lead = {
       id: randomUUID(),
       username: v.username,

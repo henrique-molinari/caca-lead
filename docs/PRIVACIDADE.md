@@ -53,12 +53,17 @@ Teste de balanceamento (resumo, a confirmar por advogado):
 
 ## 6. Lista de supressão
 
-- Pela tela ("Pedir remoção de um identificador") ou `POST /api/suppress`. Guarda apenas `HMAC-SHA256(SESSION_SECRET, "suppress:" + identificador normalizado)`; o identificador original não é gravado.
-- Normalização: NFKC, minúsculas, espaços das pontas e `@` inicial removidos.
-- A supressão é checada contra o username do candidato, o domínio do site declarado e o domínio da organização, antes e depois da verificação. Candidato suprimido é descartado com o motivo `suprimido`.
-- Limites (importante): a correspondência é exata sobre a forma normalizada. A interface aceita "e-mail, usuário ou link", mas o motor só confronta username e domínios; um e-mail ou uma URL completa NÃO casam com o username de um lead. Para suprimir, informe exatamente o username (como exportado) ou o domínio (`exemplo.com`).
+- Pela tela ("Pedir remoção de um identificador") ou `POST /api/suppress`. O identificador informado é normalizado em formas e só o `HMAC-SHA256(SESSION_SECRET, "suppress:" + chave)` de cada forma é gravado; o texto original nunca vai ao banco (código em `apps/server/src/suppression.ts`).
+- Formas aceitas e chaves geradas:
+  - e-mail: o endereço (minúsculas) e o domínio exato do e-mail, EXCETO provedores públicos (gmail, outlook, hotmail, yahoo, icloud, proton, uol, etc.), que suprimem só o endereço;
+  - link de perfil: GitHub (`github.com/usuario`), Hacker News (`user?id=`), Stack Overflow/Stack Exchange (`/users/id/nome`) viram (plataforma, usuário); `/@usuario` e redes como LinkedIn viram o usuário; link de site vira o domínio da organização (redes e hospedagens como github.io, medium.com não viram domínio);
+  - `@usuario` ou usuário puro: o usuário em qualquer plataforma; domínio puro (`exemplo.com`): vale como usuário e como domínio.
+  - Normalização: NFKC, minúsculas, `www.` e `@` iniciais removidos.
+- O pipeline gera as chaves de cada candidato (usuário, (plataforma, usuário), e-mail extraído por código, domínio do site declarado e da organização) e o descarta com o motivo `suprimido` se qualquer uma estiver na lista, antes e depois da verificação. O domínio suprimido cobre subdomínios (`blog.empresa.com` casa com `empresa.com`), mas suprimir um subdomínio não suprime o domínio-pai.
+- Contato já extraído: se o e-mail extraído de um lead (ou o domínio dele, quando não é provedor público) está suprimido, o e-mail e sua origem saem do lead; o lead só é descartado se for ele mesmo o suprimido (usuário ou domínio do site declarado).
+- Limites: a correspondência é exata sobre a forma normalizada. Perfis de redes sem extração específica casam apenas pelo usuário; um link de post (por exemplo, item do Hacker News) não identifica o autor e só serve para o domínio, se for de uma organização. Nome de exibição do Stack Exchange é comparado por uma versão sem pontuação (`Maria Teste` casa com `maria-teste`).
 - Trocar `SESSION_SECRET` invalida todos os hashes já gravados (a lista deixa de funcionar). Mantenha a mesma chave.
-- A supressão não apaga leads já existentes; use a exclusão da busca (seção 5).
+- A supressão não apaga leads já existentes nem exports; use a exclusão da busca (seção 5).
 - O `npm run smoke` lê essa lista do `DATA_DIR` real, só em modo leitura.
 
 ## 7. O que é enviado ao provedor de IA (Anthropic)
@@ -77,7 +82,7 @@ NÃO VERIFICADO (depende dos termos atuais do provedor): retenção dos dados en
 ## 8. Direitos do titular e como atender
 
 Direitos (LGPD art. 18): confirmação e acesso, correção, anonimização/bloqueio/eliminação, portabilidade, informação sobre compartilhamento, revogação e oposição ao tratamento por legítimo interesse.
-- Pedido de remoção/oposição: (1) incluir o username e o domínio da pessoa em "Pedir remoção"; (2) excluir as buscas que contenham o lead (botão da tela) ou aguardar a retenção; (3) apagar exports já gerados que contenham a pessoa; (4) responder ao titular com o que foi feito.
+- Pedido de remoção/oposição: (1) incluir em "Pedir remoção" o e-mail, o @usuário, o link de perfil e o domínio da pessoa; (2) excluir as buscas que contenham o lead (botão da tela) ou aguardar a retenção; (3) apagar exports já gerados que contenham a pessoa; (4) responder ao titular com o que foi feito.
 - Acesso: abrir a busca e localizar o lead; o CSV traz os campos exportados.
 - Não há contas de titulares nem canal automatizado: o atendimento é manual pelo usuário/controlador, que deve indicar um canal e prazo ao titular. NÃO VERIFICADO: o prazo legal aplicável (consultar o advogado).
 
@@ -98,7 +103,7 @@ Limite honesto: a marcação de "menor suspeito" e "tema sensível" vem do model
 - Base legal não validada (seção 4): risco jurídico principal.
 - O trecho de evidência é texto livre e pode conter dado pessoal além do nome (por exemplo, empresa, cargo, cidade).
 - A verificação de autoria em páginas web é por marcação HTML e tem riscos aceitos documentados (`docs/FONTES.md`, CSS externo).
-- Lista de supressão com correspondência exata (seção 6).
+- Lista de supressão com correspondência exata sobre formas normalizadas (seção 6); identificadores que a aplicação não consegue extrair (por exemplo, post sem autor identificável) não suprimem nada.
 - Hashes de supressão não expiram e dependem de `SESSION_SECRET`.
 - Exports ficam fora do controle da aplicação.
 - O aviso ao titular e o canal de exercício de direitos não são automatizados.

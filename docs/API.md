@@ -34,7 +34,7 @@ Uma busca por vez: `POST /api/searches` enquanto houver outra em andamento respo
 | `GET /api/searches/:id/leads` | - | `LeadsResponseSchema` `{ leads: Lead[] }` ordenados por score decrescente; 404 |
 | `GET /api/searches/:id/export.csv` | - | CSV UTF-8 com BOM, separador `;`, CRLF, 7 colunas de `EXPORT_COLUMNS`; 404 |
 | `GET /api/searches/:id/export.xlsx` | - | XLSX com as mesmas 7 colunas (planilha "Leads"); 404 |
-| `POST /api/suppress` | `SuppressRequestSchema` `{ identifier }` | 200 `{ ok: true }` (grava só o HMAC do identificador normalizado; leads já exportados não são alterados, buscas futuras o excluem) |
+| `POST /api/suppress` | `SuppressRequestSchema` `{ identifier }` | 200 `{ ok: true }` (grava só o HMAC de cada forma normalizada do identificador (e-mail, @usuário, URL de perfil, site/domínio; ver `docs/PRIVACIDADE.md`); leads já exportados não são alterados, buscas futuras o excluem) |
 
 Exportação: todas as células são texto. Neutralização de fórmulas (CSV e XLSX): valor que comece (ignorando espaços) com `=`, `+`, `-` ou `@`, ou com tabulação, CR ou LF recebe o prefixo apóstrofo `'` (ex.: telefone `+55 11 4000-0000` sai `'+55 11 4000-0000`). Cabeçalhos exatos: `nome/username;rede social encontrada;post feito (link);email;telefone;endereço;localização`.
 

@@ -5,7 +5,7 @@ import { Store, openDb } from '../../src/db.js';
 import type { OwnerIdentity } from '../../src/engine/types.js';
 
 const owner: OwnerIdentity = { logins: ['acme-labs', 'founder_ficticio'], domains: ['acme.example.com', 'example.org'] };
-const none = { isSuppressed: () => false };
+const none = { isSuppressedKey: () => false };
 const ok = { minor_suspected: false, sensitive_topic: false };
 const base: ScreenInput = { platform: 'github', username: 'usuaria_teste', flags: ok };
 
@@ -53,7 +53,7 @@ describe('screenCandidate', () => {
     expect(screenCandidate({ ...base, username: 'acme-labs' }, d)).toBe('dono_do_produto');
     expect(screenCandidate({ ...base, flags: { ...ok, minor_suspected: true } }, d)).toBe('menor_ou_sensivel');
     expect(screenCandidate({ ...base, flags: { ...ok, sensitive_topic: true } }, d)).toBe('menor_ou_sensivel');
-    expect(screenCandidate(base, { owner, suppression: { isSuppressed: (id) => id === 'usuaria_teste' } })).toBe('suprimido');
+    expect(screenCandidate(base, { owner, suppression: { isSuppressedKey: (k) => k === 'usuaria_teste' } })).toBe('suprimido');
   });
 
   it('em dúvida, descarta: flags ausentes, malformadas ou com extras', () => {
@@ -66,8 +66,10 @@ describe('screenCandidate', () => {
 
   it('consulta a supressão também pelo domínio do site (sem gravar nada em claro)', () => {
     const seen: string[] = [];
-    screenCandidate({ ...base, websiteUrl: 'https://empresa.example.net/x' }, { owner, suppression: { isSuppressed: (id) => (seen.push(id), false) } });
+    screenCandidate({ ...base, websiteUrl: 'https://empresa.example.net/x' }, { owner, suppression: { isSuppressedKey: (k) => (seen.push(k), false) } });
     expect(seen).toContain('empresa.example.net');
+    expect(seen).toContain('domain:empresa.example.net');
+    expect(seen).toContain('pu:github:usuaria_teste');
   });
 });
 

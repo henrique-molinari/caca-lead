@@ -26,8 +26,9 @@ export function SuppressForm() {
       <summary>Pedir remoção de um identificador</summary>
       <form onSubmit={(e) => void submit(e)}>
         <p className="hint">
-          Informe e-mail, usuário ou link de quem pediu para não ser contatado. Só um código irreversível (HMAC) é
-          guardado.
+          Informe e-mail, @usuário, link de perfil (GitHub, Hacker News, Stack Overflow) ou site/domínio de quem pediu
+          para não ser contatado. Só códigos irreversíveis (HMAC) são guardados. E-mail corporativo também suprime o
+          domínio; Gmail, Outlook e similares suprimem só o endereço.
         </p>
         <label htmlFor="identificador">Identificador</label>
         <div className="row">
