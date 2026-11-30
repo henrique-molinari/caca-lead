@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store, copySuppressionReadOnly, openDb } from '../src/db.js';
+import { SearchRepo } from '../src/searches-repo.js';
 
 let dir: string;
 let store: Store;
@@ -165,5 +166,32 @@ describe('copySuppressionReadOnly (usado pelo smoke)', () => {
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+describe('descarte físico (MM-DATA-03-1)', () => {
+  const MARK_A = 'MARCADOR-SINTETICO-BUSCA-7f3a9c';
+  const MARK_B = 'MARCADOR-SINTETICO-RETENCAO-51d2e8';
+  const bytesOf = (): Buffer =>
+    Buffer.concat(readdirSync(dir).filter((f) => f.startsWith('t.sqlite') && !f.endsWith('-shm')).map((f) => readFileSync(join(dir, f))));
+  const lead = (m: string): string => JSON.stringify({ username: m, evidence: { quote: `${m} ${'x'.repeat(300)}` } });
+
+  it('apagar uma busca não deixa o conteúdo legível no .sqlite nem no -wal', () => {
+    const repo = new SearchRepo(store.db, () => now);
+    repo.create('8a1f3a52-8d3c-4f0e-9d7e-1b2c3d4e5f60', `https://exemplo.invalid/${MARK_A}`);
+    store.db.prepare('INSERT INTO leads (id, search_id, position, score, data_json, created_at) VALUES (?, ?, 0, 50, ?, ?)').run('l1', '8a1f3a52-8d3c-4f0e-9d7e-1b2c3d4e5f60', lead(MARK_A), now);
+    store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    expect(bytesOf().includes(MARK_A)).toBe(true); // o marcador estava mesmo em disco
+    expect(repo.delete('8a1f3a52-8d3c-4f0e-9d7e-1b2c3d4e5f60')).toBe(true);
+    expect(bytesOf().includes(MARK_A)).toBe(false);
+  });
+
+  it('a retenção também apaga fisicamente', () => {
+    store.db.prepare("INSERT INTO searches (id, source_url, status, created_at, updated_at) VALUES ('s-old', ?, 'completed', ?, ?)").run(`https://exemplo.invalid/${MARK_B}`, now - 40 * DAY, now - 40 * DAY);
+    store.db.prepare('INSERT INTO leads (id, search_id, position, score, data_json, created_at) VALUES (?, ?, 0, 50, ?, ?)').run('l2', 's-old', lead(MARK_B), now - 40 * DAY);
+    store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    expect(bytesOf().includes(MARK_B)).toBe(true);
+    expect(store.purgeOlderThan(30)).toBe(1);
+    expect(bytesOf().includes(MARK_B)).toBe(false);
   });
 });
