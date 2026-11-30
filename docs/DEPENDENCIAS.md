@@ -23,6 +23,7 @@ Cada dependência npm direta: motivo, versão fixada e conferência (registro of
 | @testing-library/dom | 10.4.2 | apps/web (dev) | Consultas por papel/rótulo (peer de `@testing-library/react`) | MIT |
 | @testing-library/user-event | 14.6.13 | apps/web (dev) | Simula digitação, clique e Tab (ordem de foco) | MIT |
 | @testing-library/jest-dom | 8.0.0 | apps/web (dev) | Asserções de DOM e acessibilidade (`toBeInTheDocument`, `toHaveFocus`) | MIT |
+| playwright-core | 1.65.1 | apps/web (dev) | Só para `apps/web/scripts/capturas.mjs` (capturas de tela e checagem de teclado na demo). Não baixa navegador: usa o Microsoft Edge já instalado (`channel: 'msedge'`). Publicada em 2026-11-13; fora do build e do runtime | Apache-2.0 |
 | typescript | 6.0.3 | raiz (dev) | TypeScript estrito. 7.x ainda fora da faixa de versões aceita pelo typescript-eslint (`<6.1.0`) | Apache-2.0 |
 | vitest | 5.1.1 | raiz (dev) | Testes | MIT |
 | eslint | 10.15.0 | raiz (dev) | Lint | MIT |
