@@ -21,6 +21,7 @@
 - [x] 2A Motor núcleo (PR-003; 3 reprovações, v4 APROVADO com riscos R1-R3, mergeado)
 - [x] 2B Orquestração, exportação, smoke, demo (PR-005, APROVADO com ressalvas corrigidas, mergeado)
 - [x] 3 Interface (PR-004, APROVADO com ressalvas corrigidas, mergeado)
+- [x] PR-006 privacidade, supressão e endurecimento (mergeado)
 - [ ] 4 Auditoria
 - [ ] 5 README
 
