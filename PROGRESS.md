@@ -22,9 +22,11 @@
 - [x] 2B Orquestração, exportação, smoke, demo (PR-005, APROVADO com ressalvas corrigidas, mergeado)
 - [x] 3 Interface (PR-004, APROVADO com ressalvas corrigidas, mergeado)
 - [x] PR-006 privacidade, supressão e endurecimento (mergeado)
-- [ ] 4 Auditoria
+- [x] 4 Auditoria (SECURITY-REPORT.md); correções dos achados em `fix/achados-auditoria` (PR-007), aguardando revisão e merge
 - [ ] 5 README
 
 7. Isolamento por worktree do Claude Code falhou (caminho com acento): agentes rodam em sequência na mesma árvore.
 8. Subagentes `.claude/agents` não carregados na sessão: usados subagentes genéricos com as mesmas instruções (modelos sonnet/opus).
 9. vitest no Git Bash exige `cd` com letra de drive maiúscula; usar PowerShell.
+10. Passo manual do dono (MM-AUTHN-02-1): atualizar o comentário do `.env.example` para dizer que `APP_PASSWORD` exige no mínimo 15 caracteres (o agente não edita esse arquivo). Incluir no README.
+11. Decisões pendentes do dono: MM-IA-08-1 (autoria em páginas web: opções a, b, c no SECURITY-REPORT.md e em docs/FONTES.md), MM-CRY-01-1 (disco cifrado) e MM-WEB-08-1 (HTTP em loopback).
