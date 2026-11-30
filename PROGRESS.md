@@ -23,7 +23,7 @@
 - [x] 3 Interface (PR-004, APROVADO com ressalvas corrigidas, mergeado)
 - [x] PR-006 privacidade, supressão e endurecimento (mergeado)
 - [x] 4 Auditoria (SECURITY-REPORT.md); correções dos achados em `fix/achados-auditoria` (PR-007), aguardando revisão e merge
-- [ ] 5 README
+- [x] 5 README e roteiro de release (PR-008, `docs/readme-e-release`, parecer pendente; promoção para main é do humano, ver docs/prs/RELEASE-development-para-main.md)
 
 7. Isolamento por worktree do Claude Code falhou (caminho com acento): agentes rodam em sequência na mesma árvore.
 8. Subagentes `.claude/agents` não carregados na sessão: usados subagentes genéricos com as mesmas instruções (modelos sonnet/opus).
