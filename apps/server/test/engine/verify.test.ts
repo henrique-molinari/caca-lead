@@ -342,6 +342,12 @@ describe('verifyCandidate (página): autoria de documento só em estrutura inequ
     ['nome em classe user/handle/name', `<article><p>x</p><div class="row"><span class="handle">@mallory</span><p>${Q}</p></div></article>`],
     ['nome só em img alt', `<article><p>x</p><div class="entry"><img alt="mallory"><p>${Q}</p></div></article>`],
     ['dl/dt com nome', `<article><p>x</p><dl class="t"><dt class="w">mallory</dt><dd class="q"><p>${Q}</p></dd></dl></article>`],
+    ['nome em <a> para site externo', `<article><p>x</p><div class="c"><a href="https://outro.example.net/">mallory</a><p>${Q}</p></div></article>`],
+    ['link externo no próprio parágrafo do trecho', `<article><p>${Q} <a href="https://outro.example.net/x">fonte</a></p></article>`],
+    ['span.who / by / from / poster / writer / commenter / reply', `<article><p>x</p><div class="c"><span class="who">mallory</span><p>${Q}</p></div></article>`],
+    ['span.by', `<article><p>x</p><div class="c"><span class="by">mallory</span><p>${Q}</p></div></article>`],
+    ['span.commenter', `<article><p>x</p><div class="c"><span class="commenter">mallory</span><p>${Q}</p></div></article>`],
+    ['h1 adicional no sub-bloco', `<article><p>x</p><section class="c"><h1>mallory</h1><p>${Q}</p></section></article>`],
     ['dois <main>', `<main><p>${Q}</p></main><main><p>x</p></main>`],
     ['<article> e articleBody fora dele', `<article><p>x</p></article><div itemprop="articleBody"><p>${Q}</p></div>`],
   ])('descarta quando há ambiguidade: %s', async (_n, body) => {
@@ -355,6 +361,7 @@ describe('verifyCandidate (página): autoria de documento só em estrutura inequ
       `<article><h1>${Q}</h1></article>`,
       `<article><p>antes <em>${Q}</em></p></article>`,
       `<article><h3>${Q}</h3></article>`,
+      `<article><p>${Q} <a href="#nota-1">1</a></p></article>`,
       `<article><p>antes</p><img alt=""><p>${Q}</p></article>`,
     ]) expect((await check(doc(body), 'alice')).ok).toBe(true);
   });

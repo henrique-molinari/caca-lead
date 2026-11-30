@@ -68,6 +68,11 @@ Teste de balanceamento (resumo, a confirmar por advogado):
 - A supressão não apaga leads já existentes nem exports; use a exclusão da busca (seção 5).
 - O `npm run smoke` lê essa lista do `DATA_DIR` real, só em modo leitura.
 
+### Riscos residuais de baixa gravidade (registrados)
+- `https://medium.com/@joao` gera só a chave `joao` (usuário em qualquer plataforma), não uma chave específica do Medium: pode suprimir outro `joao` em outra rede (falso positivo, lado seguro).
+- A lista de sufixos públicos (co.uk, com.br etc.) e a de provedores públicos de e-mail são parciais; um sufixo ausente pode gerar chave de domínio mais ampla do que o desejado.
+- Suprimir um e-mail corporativo suprime também a organização (domínio e subdomínios); leads de outras pessoas daquele domínio deixam de entrar. Para suprimir só o endereço, não há opção hoje.
+
 ## 7. O que é enviado ao provedor de IA (Anthropic)
 
 Enviado nas chamadas da API (ver `apps/server/src/engine/llm.ts`):

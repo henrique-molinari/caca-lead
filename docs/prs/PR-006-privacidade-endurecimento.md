@@ -24,7 +24,7 @@ node apps/web/scripts/capturas.mjs   # opcional; regenera docs/img
 ```
 
 ## 5. Comandos executados e saída resumida real
-- `npx vitest run`: 21 arquivos, 575 testes passando (novos: 12 de supressão; 9 de R1 descartando, 1 de R1 válidos, 6 de R2 ocultos + 3 legíveis, 1 de faixa web, 2 de supressão do smoke).
+- `npx vitest run`: 21 arquivos, 581 testes passando (novos: 12 de supressão; 9 de R1 descartando, 1 de R1 válidos, 6 de R2 ocultos + 3 legíveis, 1 de faixa web, 2 de supressão do smoke).
 - `npm run typecheck`: sem erros. `npx eslint .`: sem saída (sem problemas).
 - `semgrep scan --config p/default --config .semgrep --error --metrics=off`: 268 regras, 100 arquivos, 0 findings.
 - `gitleaks git --redact`: 75 commits, no leaks found.
@@ -54,6 +54,7 @@ Nenhuma superfície nova. O smoke passa a ler (somente leitura) os hashes HMAC d
 ## 9. Parecer do revisor
 - v1: REPROVADO. Achados: P1 (ALTA) host do `postUrl` de lead web não confrontado com a supressão; P2 (MÉDIA) e-mail suprimido do site do lead só apagava o campo; P3 (BAIXA) normalização de Gmail (+tag, pontos), unicode/punycode, `github.com/orgs/x`, domínio-pai que é sufixo público, falta de teste de que o smoke não altera o arquivo real; R1 residual (MÉDIA) nome em `span.nick`/classes nick|user|name|handle, `img alt` e `dl/dt` dentro do `<article>` ainda atribuídos ao meta author.
 - Correções (v2): P1 `postUrl` entra nos domínios da supressão para platform web (verificação inicial e `screenCandidate`); P2 lead descartado como `suprimido`; P3 todas as normalizações acima, mais teste que compara byte a byte o `.sqlite` e o `-wal` antes e depois da leitura do smoke (o `-shm`, índice de memória sem dados, é excluído da comparação); R1 nome em classes nick/user/username/name/handle/login, `img` com `alt`, `dl`/`dt`/`dd` dentro do artigo descartam a autoria de documento. Testes novos para cada item. Reparecer: (pendente).
+- Parecer v2: APROVADO com riscos registrados. Fechamento do risco MÉDIA residual: nome em `<a>` com href externo (qualquer link que não seja âncora `#` no sub-bloco do trecho), classes who/by/from/poster/writer/commenter/reply e `<h1>` adicional no sub-bloco descartam a autoria de documento (com testes). Riscos BAIXA registrados em PRIVACIDADE.md: `medium.com/@joao` gera só `joao`; listas de sufixos e de provedores parciais; e-mail corporativo suprime a organização.
 
 ## 10. Status
-Em revisão (v2)
+Mergeado em `development` (merge feito pelo humano; hash a registrar)
