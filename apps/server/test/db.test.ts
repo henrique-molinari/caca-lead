@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -127,6 +128,30 @@ describe('copySuppressionReadOnly (usado pelo smoke)', () => {
       expect(mem.isSuppressed('fulana_demo')).toBe(true);
       expect(mem.isSuppressed('outra')).toBe(false);
     } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('não altera o arquivo real (nem o -wal/-shm): bytes idênticos antes e depois', () => {
+    const d = mkdtempSync(join(tmpdir(), 'cl-sup-'));
+    let real: Store | undefined;
+    try {
+      const file = join(d, 'real.sqlite');
+      real = new Store(openDb(file), 'segredo-de-teste-com-mais-de-32-caracteres-xx');
+      real.suppress('@Fulana_Demo');
+      real.suppress('pessoa@empresa.example.org');
+      const snap = (): string =>
+        readdirSync(d)
+          .filter((f) => !f.endsWith('-shm')) // índice de memória compartilhada do WAL: não contém dados
+          .sort()
+          .map((f) => `${f}:${createHash('sha256').update(readFileSync(join(d, f))).digest('hex')}`)
+          .join('|');
+      const before = snap();
+      const mem = openDb(':memory:');
+      expect(copySuppressionReadOnly(file, mem)).toBeGreaterThan(2);
+      expect(snap()).toBe(before);
+    } finally {
+      real?.db.close();
       rmSync(d, { recursive: true, force: true });
     }
   });

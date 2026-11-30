@@ -1,3 +1,5 @@
+import { domainToASCII } from 'node:url';
+
 /**
  * Chaves de supressão. Um identificador informado pelo usuário (e-mail, URL de perfil ou de site,
  * @usuário, usuário puro ou domínio) vira uma ou mais chaves normalizadas; só o HMAC de cada chave
@@ -26,10 +28,35 @@ const PLATFORM_HOSTS = [
   'superuser.com', 'askubuntu.com', 'medium.com', 'dev.to', 'substack.com', 'wordpress.com', 'blogspot.com', 'hashnode.dev',
   'hashnode.com', 'linktr.ee', 'bsky.app', 'threads.net', 'google.com', 'wikipedia.org',
 ];
+const GITHUB_RESERVED = new Set(['orgs', 'users', 'sponsors', 'topics', 'features', 'marketplace', 'settings', 'search', 'explore', 'about', 'pricing', 'login', 'join', 'collections', 'trending', 'notifications', 'pulls', 'issues']);
 const SE_HOSTS = ['stackoverflow.com', 'stackexchange.com', 'serverfault.com', 'superuser.com', 'askubuntu.com'];
 
 const normUser = (s: string): string => s.normalize('NFKC').trim().toLowerCase().replace(/^@+/, '');
-const normHost = (h: string): string => h.normalize('NFKC').trim().toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+/** Host em minúsculas, sem `www.` e em ASCII (punycode), para unicode e xn-- caírem na mesma chave. */
+const normHost = (h: string): string => {
+  const t = h.normalize('NFKC').trim().toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  return domainToASCII(t) || t;
+};
+
+/** Sufixos públicos de dois níveis (lista pequena e incompleta): nunca viram chave de domínio. */
+const PUBLIC_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.br', 'net.br', 'org.br', 'gov.br', 'edu.br', 'com.au', 'net.au', 'org.au', 'co.jp', 'co.nz',
+  'co.za', 'com.mx', 'com.ar', 'com.co', 'co.in', 'com.pt', 'com.cn', 'com.tr', 'com.sg', 'co.kr', 'com.hk', 'com.tw',
+]);
+
+/** Gmail ignora pontos e +tag; googlemail.com é o mesmo serviço. Outros provedores: só minúsculas. */
+function normEmail(raw: string): string {
+  const e = raw.normalize('NFKC').trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  if (at < 1) return e;
+  let local = e.slice(0, at);
+  let domain = normHost(e.slice(at + 1));
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    domain = 'gmail.com';
+    local = (local.split('+')[0] ?? '').replace(/\./g, '');
+  }
+  return `${local}@${domain}`;
+}
 const slug = (s: string): string => normUser(s).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
 const matchesHost = (host: string, base: string): boolean => host === base || host.endsWith(`.${base}`);
 const isPlatformHost = (host: string): boolean => PLATFORM_HOSTS.some((b) => matchesHost(host, b));
@@ -46,11 +73,14 @@ export const isPublicMailDomain = (domain: string): boolean => PUBLIC_MAIL_DOMAI
  */
 export function domainKeys(host: string, parents = false): string[] {
   const h = normHost(host);
-  if (!h.includes('.') || isPlatformHost(h) || isPublicMailDomain(h)) return [];
+  if (!h.includes('.') || isPlatformHost(h) || isPublicMailDomain(h) || PUBLIC_SUFFIXES.has(h)) return [];
   if (!parents) return [`domain:${h}`];
   const labels = h.split('.');
   const out: string[] = [];
-  for (let i = 0; i <= labels.length - 2; i++) out.push(`domain:${labels.slice(i).join('.')}`);
+  for (let i = 0; i <= labels.length - 2; i++) {
+    const d = labels.slice(i).join('.');
+    if (!PUBLIC_SUFFIXES.has(d)) out.push(`domain:${d}`);
+  }
   return out;
 }
 
@@ -70,7 +100,8 @@ function profileKeys(url: URL): string[] {
   const at = parts.find((p) => p.startsWith('@'));
   if (at && normUser(at)) keys.push(normUser(at));
   if (matchesHost(host, 'github.com')) {
-    if (parts[0] && !parts[0].startsWith('@')) keys.push(`pu:github:${normUser(parts[0])}`);
+    const first = parts[0] === 'orgs' || parts[0] === 'users' || parts[0] === 'sponsors' ? parts[1] : parts[0];
+    if (first && !first.startsWith('@') && !GITHUB_RESERVED.has(normUser(first))) keys.push(`pu:github:${normUser(first)}`);
   } else if (host === 'news.ycombinator.com') {
     const id = url.searchParams.get('id');
     if (parts[0] === 'user' && id) keys.push(`pu:hackernews:${normUser(id)}`);
@@ -90,7 +121,7 @@ export function suppressionKeys(identifier: string): string[] {
   if (!raw) return [];
   const keys = new Set<string>();
   if (EMAIL_RE.test(raw) && !SCHEME_RE.test(raw)) {
-    const email = raw.toLowerCase();
+    const email = normEmail(raw);
     keys.add(`email:${email}`);
     for (const k of domainKeys(email.slice(email.lastIndexOf('@') + 1))) keys.add(k);
     return [...keys];
@@ -134,7 +165,7 @@ export function candidateKeys(c: CandidateIdentity): string[] {
     if (c.platform === 'stackexchange') keys.add(`pu:stackexchange:${slug(c.username)}`);
   }
   for (const e of c.emails ?? []) {
-    const email = e.normalize('NFKC').trim().toLowerCase();
+    const email = normEmail(e);
     if (!email.includes('@')) continue;
     keys.add(`email:${email}`);
     for (const k of domainKeys(email.slice(email.lastIndexOf('@') + 1), true)) keys.add(k);

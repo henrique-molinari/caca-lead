@@ -40,6 +40,44 @@ describe('suppressionKeys', () => {
   });
 });
 
+describe('suppressionKeys: normalizações extras', () => {
+  it('Gmail: pontos e +tag não distinguem o endereço; googlemail é gmail', () => {
+    expect(suppressionKeys('Joao.Silva+news@Gmail.com')).toEqual(['email:joaosilva@gmail.com']);
+    expect(suppressionKeys('joaosilva@googlemail.com')).toEqual(['email:joaosilva@gmail.com']);
+    expect(candidateKeys({ platform: 'github', username: 'x', emails: ['j.o.a.o.silva+x@gmail.com'] })).toContain('email:joaosilva@gmail.com');
+  });
+  it('outros provedores: +tag e pontos são preservados (não há garantia de equivalência)', () => {
+    expect(suppressionKeys('a.b+c@empresa.example.com')[0]).toBe('email:a.b+c@empresa.example.com');
+  });
+  it('domínio unicode e punycode viram a mesma chave', () => {
+    expect(suppressionKeys('https://exémplo.com/')).toEqual(suppressionKeys('https://xn--exmplo-cva.com/'));
+    expect(suppressionKeys('x@exémplo.com')).toEqual(suppressionKeys('x@xn--exmplo-cva.com'));
+    expect(candidateKeys({ platform: 'web', username: 'u', domains: ['xn--exmplo-cva.com'] })).toContain('domain:xn--exmplo-cva.com');
+  });
+  it('github.com/orgs/acme e /sponsors/acme viram a organização; caminhos reservados não viram usuário', () => {
+    expect(suppressionKeys('https://github.com/orgs/Acme')).toEqual(['pu:github:acme']);
+    expect(suppressionKeys('https://github.com/sponsors/acme')).toEqual(['pu:github:acme']);
+    expect(suppressionKeys('https://github.com/topics/node')).toEqual([]);
+  });
+  it('sufixo público (co.uk, com.br) nunca vira chave de domínio nem domínio-pai', () => {
+    expect(suppressionKeys('https://shop.acme.co.uk')).toEqual(['domain:shop.acme.co.uk']);
+    expect(suppressionKeys('co.uk').filter((k) => k.startsWith('domain:'))).toEqual([]);
+    expect(candidateKeys({ platform: 'github', username: 'x', domains: ['blog.acme.co.uk'] }).filter((k) => k.startsWith('domain:'))).toEqual(['domain:blog.acme.co.uk', 'domain:acme.co.uk']);
+    expect(candidateKeys({ platform: 'github', username: 'x', domains: ['loja.com.br'] }).filter((k) => k.startsWith('domain:'))).toEqual(['domain:loja.com.br']);
+  });
+  it('lead web: o host do postUrl confronta a supressão por URL de post, mas host de plataforma não', () => {
+    const store = new Store(openDb(':memory:'), 'segredo-de-teste-com-mais-de-32-caracteres-xx');
+    store.suppress('https://joao.dev/blog/post-1');
+    const d = { owner, suppression: store };
+    const web = { flags: ok, platform: 'web' as const, username: 'Joao Silva' };
+    expect(screenCandidate({ ...web, postUrl: 'https://joao.dev/blog/outro' }, d)).toBe('suprimido');
+    expect(screenCandidate({ ...web, postUrl: 'https://www.joao.dev/x' }, d)).toBe('suprimido');
+    expect(screenCandidate({ ...web, postUrl: 'https://outro.dev/x' }, d)).toBeNull();
+    store.suppress('https://medium.com/outro-blog/post');
+    expect(screenCandidate({ ...web, postUrl: 'https://medium.com/qualquer/post' }, d)).toBeNull();
+  });
+});
+
 describe('supressão no pipeline (Store real, só HMAC)', () => {
   it('por e-mail: candidato com esse e-mail é excluído; outro e-mail do mesmo provedor público, não', () => {
     const { store, hit } = fresh();

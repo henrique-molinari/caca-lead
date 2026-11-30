@@ -195,7 +195,7 @@ describe('orquestrador: contatos por código', () => {
     expect(JSON.stringify(r.leads)).not.toContain('privado@example.com');
   });
 
-  it('contato suprimido sai do lead (e-mail em outro domínio) e domínio suprimido do site descarta o lead', async () => {
+  it('e-mail extraído do site do lead suprimido, ou domínio do site suprimido, descarta o lead como suprimido', async () => {
     const site2 = 'https://studio.example.com';
     const page = '<html><body><a href="mailto:oi@outra-org.example.net">oi</a></body></html>';
     const mk = (): [WorldItem, FakeHttp] => {
@@ -207,12 +207,21 @@ describe('orquestrador: contatos por código', () => {
     const s1 = setup([new FakeConnector('github', [a1], 10, 'issue')], { maxRounds: 1, http: h1 });
     s1.store.suppress('oi@outra-org.example.net');
     const r1 = await run(s1);
-    expect(r1.leads).toHaveLength(1);
-    expect(r1.leads[0]).toMatchObject({ email: '', contactSources: [] });
+    expect(r1.leads).toHaveLength(0);
+    expect(r1.stats.discards).toMatchObject({ suprimido: 1 });
     const [a2, h2] = mk();
     const s2 = setup([new FakeConnector('github', [a2], 10, 'issue')], { maxRounds: 1, http: h2 });
     s2.store.suppress('https://studio.example.com/sobre');
     expect((await run(s2)).leads).toHaveLength(0);
+  });
+
+  it('lead de página web: o host do postUrl também é confrontado com a supressão (URL de post informada)', async () => {
+    const [a] = makeItems('w', 1) as [WorldItem];
+    const s = setup([new FakeConnector('web', [a], 10, 'page')], { maxRounds: 1 });
+    s.store.suppress('https://web.example.com/blog/post-1');
+    const r = await run(s);
+    expect(r.leads).toHaveLength(0);
+    expect(r.stats.discards).toMatchObject({ suprimido: 1 });
   });
 
   it('link para terceiro no texto do post nunca vira site do lead (nenhuma busca ao terceiro)', async () => {

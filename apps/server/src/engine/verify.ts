@@ -114,7 +114,12 @@ const CONTENT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'bl
 const INLINE_TAGS = new Set(['span', 'em', 'i', 'u', 'mark', 'small', 'sub', 'sup', 'code', 'abbr', 's', 'del', 'ins', 'a', 'q']);
 
 /** Elemento que indica um bloco com nome próprio (autor de outro texto): b, strong, cite, h2-h6, link de perfil/mailto. */
+const NICK_CLASS = /(?:^|[\s_-])(nick|nickname|user|username|name|handle|screen-?name|display-?name|login)(?:$|[\s_-])/i;
+const hasNickClass = (el: HtmlElement): boolean => NICK_CLASS.test(el.attrs['class'] ?? '') || NICK_CLASS.test(el.attrs['id'] ?? '');
+
 function isNamedBlock(d: HtmlElement, repeatedList: boolean): boolean {
+  if (hasNickClass(d) || d.tag === 'dl' || d.tag === 'dt') return true;
+  if (d.tag === 'img' && (d.attrs['alt'] ?? '').trim() !== '') return true;
   if (NAME_TAGS.has(d.tag) || HEADING_NAME.test(d.tag) || /^(name|author)$/i.test(d.attrs['itemprop'] ?? '')) return true;
   if (d.tag === 'a') return repeatedList || PROFILE_HREF.test((d.attrs['href'] ?? '').trim());
   return false;
@@ -128,6 +133,7 @@ function cleanInside(q: HtmlElement, container: HtmlElement): boolean {
   if (block !== container && !CONTENT_TAGS.has(block.tag)) return false;
   for (let n: HtmlElement | null = q; n && n !== container; n = n.parent) {
     if (NAME_TAGS.has(n.tag) || /^(name|author)$/i.test(n.attrs['itemprop'] ?? '')) return false;
+    if (n.tag === 'dl' || n.tag === 'dt' || n.tag === 'dd' || hasNickClass(n)) return false;
     if (ANON_WRAPPERS.has(n.tag) && !n.attrs['class'] && !n.attrs['id'] && !n.attrs['itemprop']) return false;
     const repeatedList =
       (n.tag === 'ul' || n.tag === 'ol') && n.children.filter((c) => typeof c !== 'string' && c.tag === 'li').length > 1;

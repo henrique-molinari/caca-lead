@@ -49,6 +49,8 @@ export interface ScreenInput {
   accountType?: AuthorProfile['accountType'] | undefined;
   websiteUrl?: string | undefined;
   orgDomain?: string | undefined;
+  /** Para platform web: o host do post também é confrontado com a supressão. */
+  postUrl?: string | undefined;
   emails?: readonly string[] | undefined;
   flags: unknown;
 }
@@ -68,7 +70,7 @@ export function screenCandidate(c: ScreenInput, deps: ScreenDeps): DiscardReason
     platform: c.platform,
     username: c.username,
     emails: c.emails,
-    domains: [c.websiteUrl ? hostOf(c.websiteUrl) : null, c.orgDomain],
+    domains: [c.websiteUrl ? hostOf(c.websiteUrl) : null, c.orgDomain, c.platform === 'web' && c.postUrl ? hostOf(c.postUrl) : null],
   });
   if (anySuppressed(deps.suppression, keys)) return 'suprimido';
   return null;

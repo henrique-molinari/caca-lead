@@ -488,7 +488,7 @@ export class SearchOrchestrator {
         a.discard('dono_do_produto');
         continue;
       }
-      if (anySuppressed(this.#o.suppression, candidateKeys({ platform: c.platform, username: c.username }))) {
+      if (anySuppressed(this.#o.suppression, candidateKeys({ platform: c.platform, username: c.username, domains: c.platform === 'web' ? [hostOf(c.postUrl)] : [] }))) {
         a.discard('suprimido');
         continue;
       }
@@ -522,7 +522,7 @@ export class SearchOrchestrator {
           continue;
         }
         const screened = screenCandidate(
-          { platform: item.v.platform, username: item.v.username, accountType: item.v.candidate.authorProfile?.accountType, flags: assessment.flags },
+          { platform: item.v.platform, username: item.v.username, postUrl: item.v.postUrl, accountType: item.v.candidate.authorProfile?.accountType, flags: assessment.flags },
           { owner: a.owner, suppression: this.#o.suppression },
         );
         if (screened) {
@@ -555,7 +555,7 @@ export class SearchOrchestrator {
     if (a.signal.aborted || a.shouldStop()) return;
     // com o site declarado no perfil, repete dono/supressão (domínio)
     const again = screenCandidate(
-      { platform: v.platform, username: v.username, accountType: info.accountType, websiteUrl: info.websiteUrl, flags: { minor_suspected: false, sensitive_topic: false } },
+      { platform: v.platform, username: v.username, postUrl: v.postUrl, accountType: info.accountType, websiteUrl: info.websiteUrl, flags: { minor_suspected: false, sensitive_topic: false } },
       { owner: a.owner, suppression: this.#o.suppression },
     );
     if (again) {
@@ -574,10 +574,10 @@ export class SearchOrchestrator {
       { http: a.http },
     ));
     if (contacts === null || a.shouldStop()) return;
-    // contato suprimido (e-mail ou domínio do e-mail) sai do lead; o lead em si segue se a pessoa não foi suprimida
+    // e-mail (ou domínio do e-mail) suprimido, extraído do site declarado do próprio lead: o lead é descartado
     if (contacts.email && anySuppressed(this.#o.suppression, candidateKeys({ platform: v.platform, username: '', emails: [contacts.email] }))) {
-      contacts.email = '';
-      contacts.contactSources = contacts.contactSources.filter((s) => s.field !== 'email');
+      a.discard('suprimido');
+      return;
     }
     const lead: Lead = {
       id: randomUUID(),
