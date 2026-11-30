@@ -20,7 +20,7 @@
 - [x] 1 Fundação (PR-002; v1 REPROVADO por bypass de /api codificado S-01, corrigido; v2 APROVADO, mergeado)
 - [x] 2A Motor núcleo (PR-003; 3 reprovações, v4 APROVADO com riscos R1-R3, mergeado)
 - [x] 2B Orquestração, exportação, smoke, demo (PR-005, APROVADO com ressalvas corrigidas, mergeado)
-- [ ] 3 Interface (PR-004)
+- [x] 3 Interface (PR-004, APROVADO com ressalvas corrigidas, mergeado)
 - [ ] 4 Auditoria
 - [ ] 5 README
 
