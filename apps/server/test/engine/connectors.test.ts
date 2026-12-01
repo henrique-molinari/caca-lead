@@ -102,6 +102,19 @@ describe('Hacker News (Algolia)', () => {
     expect(missing).toBeNull();
   });
 
+  it('consulta longa vira palavras-chave (AND da API); se vier vazio, tenta só com as 2 finais', async () => {
+    const seen: string[] = [];
+    on('hn.algolia.com', '/api/v1/search_by_date', (req, res) => {
+      const q = new URL(`https://x${req.url}`).searchParams.get('query') ?? '';
+      seen.push(q);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ hits: q === 'html pdf' ? [{ objectID: '7', author: 'ana_teste', comment_text: 'Need html to pdf', created_at_i: 1790000000 }] : [] }));
+    });
+    const out = await createHackerNewsConnector().search({ text: 'preciso de uma ferramenta para converter HTML em PDF', since }, ctx());
+    expect(seen).toEqual(['ferramenta converter html pdf', 'html pdf']);
+    expect(out).toHaveLength(1);
+  });
+
   it('429 com Retry-After vira SourceError rate_limited com retryAfterMs', async () => {
     on('hn.algolia.com', '/api/v1/search_by_date', json({}, 429, { 'retry-after': '7' }));
     const err = await createHackerNewsConnector().search({ text: 'x', since }, ctx()).catch((e: unknown) => e);
@@ -219,6 +232,18 @@ describe('Stack Exchange', () => {
     expect(q.get('site')).toBe('stackoverflow');
     expect(q.get('key')).toBe('chave-sintetica');
     expect(q.get('pagesize')).toBe('25');
+  });
+
+  it('consulta longa vira palavras-chave e a segunda tentativa não derruba a busca', async () => {
+    const qs: string[] = [];
+    on('api.stackexchange.com', '/2.3/search/advanced', (req, res) => {
+      qs.push(new URL(`https://x${req.url}`).searchParams.get('q') ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ items: [] }));
+    });
+    const out = await createStackExchangeConnector().search({ text: 'looking for a tool to generate PDF from HTML', since }, ctx());
+    expect(out).toEqual([]);
+    expect(qs).toEqual(['tool generate pdf html', 'pdf html']);
   });
 
   it('respeita o campo backoff: não chama de novo antes do prazo', async () => {

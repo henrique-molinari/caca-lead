@@ -5,7 +5,7 @@
  * throttle (error_id 502). Usa STACKEXCHANGE_KEY quando houver (aumenta a cota diária).
  */
 import { decodeEntities } from '../text.js';
-import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain } from './common.js';
+import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, searchProgressive } from './common.js';
 import { SourceError, type ConnectorContext, type OriginalItem, type RawCandidate, type SearchQuery, type SourceConnector } from '../types.js';
 
 const SOURCE = 'stackexchange';
@@ -72,29 +72,31 @@ export function createStackExchangeConnector(opts: { sites?: readonly string[]; 
     id: 'stackexchange',
 
     async search(query: SearchQuery, ctx: ConnectorContext): Promise<RawCandidate[]> {
-      const out: RawCandidate[] = [];
       const pagesize = String(Math.min(Math.max(query.limit ?? 30, 1), 100));
-      for (const site of sites) {
-        const found = await get(ctx, '/search/advanced', {
-          order: 'desc',
-          sort: 'creation',
-          q: query.text,
-          site,
-          fromdate: String(Math.floor(query.since.getTime() / 1000)),
-          pagesize,
-        });
-        const ids = asArray(found['items'])
-          .map((i) => i['question_id'])
-          .filter((i): i is number => typeof i === 'number' && Number.isInteger(i) && i > 0)
-          .slice(0, 100);
-        if (ids.length === 0) continue;
-        const full = await get(ctx, `/questions/${ids.join(';')}`, { order: 'desc', sort: 'creation', site, filter: 'withbody', pagesize });
-        for (const q of asArray(full['items'])) {
-          const c = toCandidate(q);
-          if (c) out.push(c);
+      return searchProgressive(query.text, async (text) => {
+        const out: RawCandidate[] = [];
+        for (const site of sites) {
+          const found = await get(ctx, '/search/advanced', {
+            order: 'desc',
+            sort: 'creation',
+            q: text,
+            site,
+            fromdate: String(Math.floor(query.since.getTime() / 1000)),
+            pagesize,
+          });
+          const ids = asArray(found['items'])
+            .map((i) => i['question_id'])
+            .filter((i): i is number => typeof i === 'number' && Number.isInteger(i) && i > 0)
+            .slice(0, 100);
+          if (ids.length === 0) continue;
+          const full = await get(ctx, `/questions/${ids.join(';')}`, { order: 'desc', sort: 'creation', site, filter: 'withbody', pagesize });
+          for (const q of asArray(full['items'])) {
+            const c = toCandidate(q);
+            if (c) out.push(c);
+          }
         }
-      }
-      return out;
+        return out;
+      });
     },
 
     async fetchOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {
