@@ -40,7 +40,9 @@ export interface ReqOpts {
 
 export function testConfig(dir: string, over: Partial<Config> = {}): Config {
   return {
+    llmProvider: 'anthropic',
     anthropicApiKey: 'sk-ant-sintetica',
+    ollamaHost: 'http://127.0.0.1:11434',
     appPassword: TEST_PASSWORD,
     sessionSecret: TEST_SECRET,
     llmModel: 'claude-sonnet-5-5',
