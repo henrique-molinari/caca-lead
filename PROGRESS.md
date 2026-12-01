@@ -31,3 +31,9 @@
 10. Passo manual do dono (MM-AUTHN-02-1): atualizar o comentário do `.env.example` para dizer que `APP_PASSWORD` exige no mínimo 15 caracteres (o agente não edita esse arquivo). Incluir no README.
 11. Decisões pendentes do dono: MM-IA-08-1 (autoria em páginas web: opções a, b, c no SECURITY-REPORT.md e em docs/FONTES.md), MM-CRY-01-1 (disco cifrado) e MM-WEB-08-1 (HTTP em loopback).
 - [ ] PR-009 modo gratuito com Ollama (`feat/provedor-ollama`, parecer pendente)
+
+## Rodada 2 (modo gratuito)
+- [x] PR-009 provedor Ollama (APROVADO; ressalvas O1/O2 corrigidas; testes web instáveis corrigidos na causa)
+- [x] PR-010 desempenho Ollama (v1 e v2 REPROVADOS, corrigidos; medição real corrigida: 8 leads em 12 min no weasyprint.org; 60 min NÃO VERIFICADO)
+- ABERTO: MM-SUP-05-2 cross-spawn (dev) correção 7.1.0 liberada pela quarentena em 2026-12-05 (decisão do dono).
+- Modelo local: qwen2.5:7b-instruct (Ollama instalado via winget; ~4,7 GB).
