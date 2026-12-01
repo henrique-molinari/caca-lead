@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LlmError, ProductProfileSchema, SignalAssessmentSchema, type ProductProfile } from '../../src/engine/llm.js';
 import { MAX_REPAIR_RETRIES, chunkItems, createOllamaLlm } from '../../src/engine/llm-ollama.js';
+import { evaluateLead } from '../../src/engine/scoring.js';
+import { screenCandidate } from '../../src/engine/exclusions.js';
 import { startFakeOllama, type ChatBody, type FakeOllama, type FakeReply, type Handler } from '../helpers/fake-ollama.js';
 
 let fake: FakeOllama | undefined;
@@ -204,18 +206,78 @@ describe('sinais (formato compacto, trecho e notas em código)', () => {
     expect(await llm.extractSignals({ profile, items: [{ id: 'a', text: 'a' }, { id: 'b', text: 'b' }] })).toEqual([]);
   });
 
-  it('nota 0 ou 1 = sem sinal; nota 2+ gera sinal com o tipo escolhido em código', async () => {
-    const llm = await setup(() => rows(row(1, 1), row(2, 2), row(3, 5)));
-    const items = [
-      { id: 'a', text: 'Apenas comentando sobre o assunto em geral por aqui.' },
-      { id: 'b', text: 'Estou cansado de fazer isso na mão toda semana.' },
-      { id: 'c', text: 'Alguém conhece uma ferramenta para isso? Preciso urgente.' },
-    ];
-    const r = await llm.extractSignals({ profile, items });
-    expect(r.map((x) => x.signals.length)).toEqual([0, 1, 1]);
-    expect(r[1]!.signals[0]!.kind).toBe('dor');
-    expect(r[2]!.signals[0]!.kind).toBe('demanda');
-    expect(r[0]!.rubric.evidencia).toBe(0);
+  const NOW = new Date('2026-11-30T12:00:00Z');
+  const RECENT = '2026-11-01T10:00:00Z';
+  const ASK = 'Alguém conhece uma ferramenta para exportar relatórios? Preciso disso urgente.';
+  const PAIN = 'Estou cansado de montar tudo na mão toda semana, dá muito trabalho e sempre quebra algo no processo.';
+  const NOCUE = 'Hoje o time trocou de sala e a reunião do projeto foi remarcada para a próxima semana na parte da tarde.';
+
+  /** Passa o item pelo mesmo caminho do motor: avaliação do modelo local e depois evaluateLead (pontuação e regra de entrada). */
+  async function enters(nota: number, text: string, publishedAt: string | undefined = RECENT): Promise<{ entra: boolean; signals: number; score: number }> {
+    const llm = await setup(() => rows(row(1, nota)));
+    const [a] = await llm.extractSignals({ profile, items: [{ id: 'a', text }] });
+    await fake!.close();
+    fake = undefined;
+    const ev = evaluateLead({ rubric: a!.rubric, signals: a!.signals, originalText: text, publishedAt, now: NOW });
+    return { entra: ev.entra, signals: a!.signals.length, score: ev.score };
+  }
+
+  it('limiares: nota 0, 1 e 2 NUNCA geram sinal nem lead, mesmo com frase longa e indício', async () => {
+    for (const nota of [0, 1, 2]) {
+      for (const text of [ASK, PAIN, `${ASK} ${PAIN} ${ASK}`]) {
+        const r = await enters(nota, text);
+        expect(r.signals, `nota ${nota}`).toBe(0);
+        expect(r.entra, `nota ${nota}`).toBe(false);
+      }
+    }
+  });
+
+  it('limiares: sem frase com indício de pedido ou dor no texto, nenhuma nota gera sinal (nem a 5)', async () => {
+    for (const nota of [3, 4, 5]) {
+      const r = await enters(nota, NOCUE);
+      expect(r.signals, `nota ${nota}`).toBe(0);
+      expect(r.entra, `nota ${nota}`).toBe(false);
+    }
+  });
+
+  it('limiares: nota 3 só entra com pedido explícito (demanda) e data conhecida; com só dor ou sem data, não', async () => {
+    const ask = await enters(3, ASK);
+    expect(ask.signals).toBe(1);
+    expect(ask.entra).toBe(true);
+    expect(ask.score).toBeGreaterThanOrEqual(50);
+    expect(ask.score).toBeLessThan(65); // não infla: nota 3 fica perto do mínimo
+    expect((await enters(3, PAIN)).entra).toBe(false); // relato de dor sem pedido: sinal fraco
+    expect((await enters(3, ASK, undefined)).entra).toBe(false); // data indisponível derruba o momento
+  });
+
+  it('limiares: nota 4 e 5 com indício entram, e a nota 5 pontua mais que a 3', async () => {
+    const n4 = await enters(4, PAIN);
+    const n5 = await enters(5, ASK);
+    expect(n4.entra).toBe(true);
+    expect(n5.entra).toBe(true);
+    expect(n5.score).toBeGreaterThan(n4.score);
+    expect(n5.score).toBeGreaterThan((await enters(3, ASK)).score);
+  });
+
+  it('a evidência NÃO depende do tamanho da frase (frase longa não infla a nota)', async () => {
+    const llm = await setup(() => rows(row(1, 4), row(2, 4)));
+    const short = 'Preciso de ajuda com isso.';
+    const long = `Preciso de ajuda com isso porque ${'o processo manual atual demora muito e quebra com frequência '.repeat(3)}.`;
+    const [a, b] = await llm.extractSignals({ profile, items: [{ id: 'a', text: short }, { id: 'b', text: long }] });
+    expect(a!.rubric.evidencia).toBe(b!.rubric.evidencia);
+    expect(a!.rubric.evidencia).toBeLessThanOrEqual(3);
+    expect(a!.rubric.alcance).toBeLessThanOrEqual(3);
+  });
+
+  it('dúvida descarta: o prompt manda marcar 1 na dúvida e menor/sensível marcado tira o lead (menor_ou_sensivel)', async () => {
+    const llm = await setup(() => rows(row(1, 5, 1, 0)));
+    const [a] = await llm.extractSignals({ profile, items: [{ id: 'a', text: ASK }] });
+    expect(JSON.stringify(fake!.requests[0]!.body!.messages)).toMatch(/na dúvida/i);
+    const verdict = screenCandidate({ platform: 'hackernews', username: 'fulano', flags: a!.flags }, { owner: { logins: [], domains: [] }, suppression: { isSuppressedKey: () => false } });
+    expect(verdict).toBe('menor_ou_sensivel');
+    const llm2 = await setup(() => rows(row(1, 5, 0, 1)));
+    const [b] = await llm2.extractSignals({ profile, items: [{ id: 'a', text: ASK }] });
+    expect(screenCandidate({ platform: 'hackernews', username: 'fulano', flags: b!.flags }, { owner: { logins: [], domains: [] }, suppression: { isSuppressedKey: () => false } })).toBe('menor_ou_sensivel');
   });
 
   it('lotes de no máximo 6 itens', async () => {
