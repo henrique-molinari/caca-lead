@@ -266,6 +266,57 @@ describe('orquestrador: avisos informativos do provedor (modo Ollama)', () => {
   });
 });
 
+describe('orquestrador: filtro barato antes do modelo (prefilter)', () => {
+  const build = (prefilter: boolean) => {
+    const items = [
+      ...makeItems('pede', 3),
+      ...makeItems('mudo', 3, { text: 'Notas da versão: correção de falhas e atualização de traduções, nada mais.' }),
+    ];
+    const gh = new FakeConnector('github', items, 6, 'issue');
+    const s = setup([gh], { maxRounds: 1 });
+    s.orch = new SearchOrchestrator({
+      providers: { ...providersFor(s.llm, [gh], s.http), ...(prefilter ? { prefilter: true } : {}) },
+      repo: s.repo,
+      suppression: s.store,
+      limits: LIMITS,
+      minLeadsTarget: 20,
+      concurrency: 4,
+      now: () => NOW,
+      sleep: () => Promise.resolve(),
+      maxRounds: 1,
+    });
+    return s;
+  };
+
+  it('sem indício de pedido ou dor, o candidato é descartado como sem_sinal e não chega ao modelo', async () => {
+    const s = build(true);
+    const assessed: string[] = [];
+    const original = s.llm.extractSignals.bind(s.llm);
+    s.llm.extractSignals = (input) => (assessed.push(...input.items.map((i) => i.text)), original(input));
+    const r = await run(s);
+    expect(r.leads).toHaveLength(3);
+    expect(r.stats.discards['sem_sinal']).toBe(3);
+    expect(assessed).toHaveLength(3);
+    expect(assessed.every((t) => /Preciso/.test(t))).toBe(true);
+  });
+
+  it('sem a opção (modo Anthropic) nada muda: todos chegam ao modelo', async () => {
+    const s = build(false);
+    const assessed: string[] = [];
+    const original = s.llm.extractSignals.bind(s.llm);
+    s.llm.extractSignals = (input) => (assessed.push(...input.items.map((i) => i.text)), original(input));
+    await run(s);
+    expect(assessed).toHaveLength(6);
+  });
+
+  it('o mesmo aviso de fonte repetido não vira vários avisos', async () => {
+    const s = build(false);
+    await run(s);
+    const codes = s.events.filter((e) => e.type === 'warning').map((e) => (e.data as { code: string }).code);
+    expect(new Set(codes).size).toBe(codes.length);
+  });
+});
+
 describe('orquestrador: falhas de fonte, limites e cancelamento', () => {
   it('SourceError com retryAfter: aviso, espera com teto, retoma e segue com as demais fontes', async () => {
     const hn = new FakeConnector('hackernews', makeItems('hn', 6), 3);

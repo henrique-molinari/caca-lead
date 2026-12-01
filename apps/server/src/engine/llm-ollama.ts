@@ -13,12 +13,13 @@
  * Autor e trecho continuam sendo conferidos na fonte pelo código (verify.ts), como sempre.
  */
 import { z } from 'zod';
+import { evidenceSentence } from './cues.js';
 import { fallbackQueries } from './fallback-queries.js';
 import {
-  AssessmentsOutput,
   LlmError,
   ProductProfileSchema,
-  QueriesOutput,
+  ProposedQuerySchema,
+  SignalAssessmentSchema,
   ANGLES,
   newDelimiter,
   parseJsonObject,
@@ -33,14 +34,20 @@ import {
   type SignalAssessment,
   type WebCandidate,
 } from './llm.js';
+import { MIN_SIGNAL_QUOTE } from './scoring.js';
+import { normalizeText } from './text.js';
 import { OllamaHttpError, createOllamaHttp, type OllamaHttp } from '../net/ollama-http.js';
 
 export const MAX_REPAIR_RETRIES = 2;
 const TEMPERATURE = 0.1;
-const NUM_CTX = 8192;
-const PROFILE_CHARS = 10_000;
-const ITEM_CHARS = 2_000;
-const CHUNK_CHARS = 8_000;
+/** Janela pequena: cabe inteira na GPU de 4 GB com modelo de 3B e acelera a leitura do prompt. */
+const NUM_CTX = 4096;
+const PROFILE_CHARS = 5_000;
+const ITEM_CHARS = 700;
+const CHUNK_CHARS = 4_200;
+const MAX_ITEMS_PER_CALL = 6;
+/** O alcance (audiência) não é conhecível pelo texto: valor neutro fixo, definido em código. */
+const NEUTRAL_REACH = 3;
 
 // ---------- transporte (injetável) ----------
 
@@ -81,7 +88,7 @@ export function createOllamaChatApi(http: OllamaHttp, hostLabel: string): Ollama
             messages: p.messages,
             stream: false,
             format: p.format,
-            keep_alive: '10m',
+            keep_alive: '30m',
             options: { temperature: TEMPERATURE, num_ctx: NUM_CTX, num_predict: p.num_predict },
           },
           o?.signal ? { signal: o.signal } : {},
@@ -134,7 +141,9 @@ export function createOllamaLlm(opts: {
   });
 }
 
-// ---------- prompts (curtos, para modelos de 7B) ----------
+// ---------- prompts e formatos compactos (curtos, para modelos pequenos) ----------
+// O modelo responde num formato COMPACTO (poucos tokens de saída = menos segundos). O código converte
+// para os esquemas estritos do motor (ProductProfile, ProposedQuery, SignalAssessment) e os valida de novo.
 
 function systemPrompt(task: string, example: string, d: string): string {
   return [
@@ -146,11 +155,42 @@ function systemPrompt(task: string, example: string, d: string): string {
   ].join('\n');
 }
 
-const PROFILE_EXAMPLE =
-  '{"summary":{"value":"o que o produto faz, em 1-2 frases","inferred":false},"icpPrincipal":{"descricao":"quem usa","dores":["dor 1","dor 2"],"inferred":true},"icpAdjacente":null,"sinaisPositivos":{"values":["o que alguém diria se precisasse do produto"],"inferred":true},"desqualificadores":{"values":[],"inferred":true}}';
-const QUERIES_EXAMPLE = '{"queries":[{"text":"preciso de uma ferramenta para exportar faturas","angle":"demanda","language":"pt"},{"text":"tired of manual invoice export","angle":"dor","language":"en"}]}';
-const SIGNALS_EXAMPLE =
-  '{"results":[{"id":"0","rubric":{"dor":4,"aderencia":3,"momento":5,"alcance":2,"evidencia":4},"signals":[{"kind":"dor","quote":"trecho copiado do texto do item"}],"flags":{"minor_suspected":false,"sensitive_topic":false}}]}';
+const Short = (max: number) => z.string().trim().min(1).max(max);
+const Grade = z.number().int().min(0).max(5);
+
+const ProfileCompact = z.object({ resumo: Short(800), publico: Short(500), dores: z.array(Short(300)).min(1).max(8), sinais: z.array(Short(300)).min(1).max(10) }).strict();
+const PROFILE_EXAMPLE = '{"resumo":"o que o produto faz, em 1-2 frases","publico":"quem usa","dores":["dor 1","dor 2"],"sinais":["o que alguém diria se precisasse do produto"]}';
+
+const QueriesCompact = z
+  .object({ q: z.array(z.object({ t: Short(200), a: z.enum(ANGLES), l: z.enum(['pt', 'en']) }).strict()).min(1).max(30) })
+  .strict();
+const QUERIES_EXAMPLE = '{"q":[{"t":"invoice export","a":"demanda","l":"en"},{"t":"fatura planilha manual","a":"dor","l":"pt"}]}';
+
+const AssessCompact = z
+  .object({
+    r: z
+      .array(
+        z
+          .object({
+            n: z.number().int().min(1).max(50),
+            tipo: z.enum(['dor', 'demanda', 'momento', 'nenhum']),
+            dor: Grade,
+            fit: Grade,
+            momento: Grade,
+            menor: z.boolean(),
+            sensivel: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(50),
+  })
+  .strict();
+const SIGNALS_EXAMPLE = '{"r":[{"n":1,"tipo":"dor","dor":4,"fit":3,"momento":5,"menor":false,"sensivel":false}]}';
+
+/** Resumo curto do perfil para os prompts (o perfil completo não cabe na janela pequena). */
+function profileBrief(p: ProductProfile): string {
+  return `Produto: ${p.summary.value}\nPúblico: ${p.icpPrincipal.descricao}\nDores: ${p.icpPrincipal.dores.join('; ')}`.slice(0, 900);
+}
 
 // ---------- cliente ----------
 
@@ -196,7 +236,7 @@ export class OllamaLlmClient implements LlmClient {
     this.#maxCalls = o.limits?.maxCalls ?? Number.POSITIVE_INFINITY;
     this.#maxTokens = o.limits?.maxTokens ?? Number.POSITIVE_INFINITY;
     this.#signal = o.signal;
-    this.#out = { profile: 1200, queries: 1500, signals: 2500, ...o.maxOutputTokens };
+    this.#out = { profile: 400, queries: 550, signals: 700, ...o.maxOutputTokens };
   }
 
   usage(): LlmUsage {
@@ -261,38 +301,80 @@ export class OllamaLlmClient implements LlmClient {
 
   buildProfile(input: { sourceKind: 'github' | 'site'; sourceUrl: string; content: string }): Promise<ProductProfile> {
     return this.#json(
-      'Leia o conteúdo do produto e descreva o produto e o público que o usaria. Use inferred=true no que você deduziu e não está escrito no texto. Escreva em português.',
+      'Leia o conteúdo do produto e descreva o produto e o público que o usaria (descreva o produto em português, em poucas palavras).',
       PROFILE_EXAMPLE,
       (d) => wrapUntrusted(`${input.sourceKind}:${input.sourceUrl}`, input.content.slice(0, PROFILE_CHARS), d),
       this.#out.profile,
-      ProductProfileSchema,
+      ProfileCompact,
+    ).then((c) =>
+      ProductProfileSchema.parse({
+        summary: { value: c.resumo, inferred: false },
+        icpPrincipal: { descricao: c.publico, dores: c.dores, inferred: true },
+        icpAdjacente: null,
+        sinaisPositivos: { values: c.sinais, inferred: true },
+        desqualificadores: { values: [], inferred: true },
+      }),
     );
   }
 
-  async proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[]; focus?: QueryFocus; avoid?: readonly string[] }): Promise<ProposedQuery[]> {
-    const angles = input.angles ?? ANGLES;
-    const count = Math.max(1, Math.min(60, Math.floor(input.count)));
-    const focus: Record<QueryFocus, string> = {
+  /** Consultas geradas pelo modelo UMA vez por foco (todos os ângulos numa chamada); o resto vem do reservatório e da reserva em código. */
+  readonly #pools = new Map<QueryFocus, Promise<Map<Angle, ProposedQuery[]>>>();
+
+  async #generateQueries(profile: ProductProfile, focus: QueryFocus, avoid: readonly string[]): Promise<Map<Angle, ProposedQuery[]>> {
+    const focusText: Record<QueryFocus, string> = {
       principal: 'Foque no público principal.',
       sinonimos: 'Use sinônimos e jeitos diferentes de dizer a mesma necessidade.',
       adjacente: 'Foque no público adjacente (se não houver, em variações do principal).',
     };
+    const byAngle = new Map<Angle, ProposedQuery[]>();
     try {
       const out = await this.#json(
-        `Escreva até ${count} consultas de busca curtas (português e inglês) para achar pessoas que disseram publicamente precisar deste produto. angle deve ser um de: ${angles.join(', ')}. ${focus[input.focus ?? 'principal']}`,
+        `Escreva 2 consultas de busca para cada ângulo (${ANGLES.join(', ')}): só 2 a 4 PALAVRAS-CHAVE soltas, sem frase, com termos concretos do assunto do produto (tecnologias, formatos, tarefas; ex.: html pdf, invoice export), para achar em fóruns pessoas que disseram precisar deste produto. Não use palavras genéricas. t=palavras, a=ângulo, l=pt ou en. ${focusText[focus]}`,
         QUERIES_EXAMPLE,
-        (d) => [wrapUntrusted('perfil-do-produto', JSON.stringify(input.profile), d), ...(input.avoid && input.avoid.length > 0 ? [wrapUntrusted('consultas-ja-usadas', input.avoid.slice(0, 40).join('\n'), d)] : [])].join('\n'),
+        (d) => [wrapUntrusted('perfil-do-produto', profileBrief(profile), d), ...(avoid.length > 0 ? [wrapUntrusted('consultas-ja-usadas', avoid.slice(-30).join('\n'), d)] : [])].join('\n'),
         this.#out.queries,
-        QueriesOutput,
+        QueriesCompact,
       );
-      const got = out.queries.filter((q) => angles.includes(q.angle)).slice(0, input.count);
-      if (got.length > 0) return got;
+      for (const q of out.q) {
+        const parsed = ProposedQuerySchema.safeParse({ text: q.t, angle: q.a, language: q.l });
+        if (!parsed.success) continue;
+        byAngle.set(q.a, [...(byAngle.get(q.a) ?? []), parsed.data]);
+      }
     } catch (e) {
       if (!(e instanceof LlmError) || e.code !== 'saida_invalida') throw e;
     }
-    // modelo sem saída útil: consultas determinísticas feitas só com palavras do perfil
-    this.fallbackQueryRuns += 1;
-    return fallbackQueries({ profile: input.profile, count: input.count, angles, ...(input.focus ? { focus: input.focus } : {}), ...(input.avoid ? { avoid: input.avoid } : {}) });
+    if (byAngle.size === 0) this.fallbackQueryRuns += 1; // modelo sem saída útil: só a reserva em código
+    return byAngle;
+  }
+
+  async proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[]; focus?: QueryFocus; avoid?: readonly string[] }): Promise<ProposedQuery[]> {
+    const angles = input.angles ?? ANGLES;
+    const focus = input.focus ?? 'principal';
+    const count = Math.max(0, Math.floor(input.count));
+    let pool = this.#pools.get(focus);
+    if (!pool) {
+      pool = this.#generateQueries(input.profile, focus, input.avoid ?? []);
+      this.#pools.set(focus, pool);
+      pool.catch(() => this.#pools.delete(focus)); // falha de transporte: a próxima rodada tenta de novo
+    }
+    const byAngle = await pool;
+    const used = new Set((input.avoid ?? []).map((q) => q.trim().toLowerCase()));
+    const out: ProposedQuery[] = [];
+    for (const angle of angles) {
+      const list = byAngle.get(angle) ?? [];
+      while (list.length > 0 && out.length < count) {
+        const q = list.shift() as ProposedQuery;
+        const key = q.text.trim().toLowerCase();
+        if (used.has(key)) continue;
+        used.add(key);
+        out.push(q);
+      }
+    }
+    if (out.length < count) {
+      // completa em código (sem chamar o modelo): palavras do próprio perfil
+      out.push(...fallbackQueries({ profile: input.profile, count: count - out.length, angles, focus, avoid: [...used] }));
+    }
+    return out;
   }
 
   async extractSignals(input: { profile: ProductProfile; items: readonly AssessItem[] }): Promise<SignalAssessment[]> {
@@ -323,26 +405,38 @@ export class OllamaLlmClient implements LlmClient {
     return results;
   }
 
-  /** Uma chamada para um lote. Resultados de ids que não foram pedidos são ignorados; repetidos, só o primeiro vale. */
+  /**
+   * Uma chamada para um lote numerado (1..n). Linhas com número fora do lote são ignoradas e, se o
+   * número se repetir, vale a primeira. Alcance, evidência e trecho do sinal vêm de CÓDIGO (o trecho é
+   * uma frase literal do texto do item). org_domain nunca vem do modelo.
+   */
   async #assess(profile: ProductProfile, items: readonly AssessItem[]): Promise<SignalAssessment[]> {
-    const ids = new Set(items.map((i) => i.id));
-    const single = items.length === 1 ? (items[0] as AssessItem) : null;
+    const single = items.length === 1;
     const out = await this.#json(
-      'Para cada item, dê notas inteiras de 0 a 5 (dor, aderencia, momento, alcance, evidencia), liste sinais (kind: dor, demanda ou momento) com um trecho COPIADO palavra por palavra do texto do item, e marque minor_suspected e sensitive_topic como true se houver qualquer dúvida. Se não houver sinal, signals vazio. Use o id do item.',
+      'Para cada item numerado dê: tipo (dor, demanda, momento ou nenhum), dor, fit e momento (inteiros de 0 a 5), menor=true se o autor parecer menor de idade, sensivel=true se falar de saúde, religião, política, sexualidade ou dinheiro pessoal. Use o número n do item.',
       SIGNALS_EXAMPLE,
-      (d) => [wrapUntrusted('perfil-do-produto', JSON.stringify(profile), d), ...items.map((i) => wrapUntrusted(`item:${i.id}`, i.text.slice(0, ITEM_CHARS), d))].join('\n'),
-      this.#out.signals,
-      AssessmentsOutput,
-      (v) => (v.results.some((r) => (single ? true : ids.has(r.id))) ? null : 'nenhum id do pedido na resposta'),
+      (d) => [wrapUntrusted('perfil-do-produto', profileBrief(profile), d), ...items.map((it, k) => wrapUntrusted(`item${k + 1}`, it.text.slice(0, ITEM_CHARS), d))].join('\n'),
+      Math.min(this.#out.signals, 50 + 45 * items.length),
+      AssessCompact,
+      (v) => (v.r.some((row) => single || (row.n >= 1 && row.n <= items.length)) ? null : 'nenhum número de item do pedido na resposta'),
     );
-    const seen = new Set<string>();
+    const seen = new Set<number>();
     const kept: SignalAssessment[] = [];
-    for (const { org_domain: _drop, ...r } of out.results) {
-      void _drop; // org_domain nunca vem do modelo (nenhuma etapa confirma domínio por ele)
-      const id = single ? single.id : r.id;
-      if (!ids.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      kept.push({ ...r, id });
+    for (const row of out.r) {
+      const idx = single ? 0 : row.n - 1;
+      const item = items[idx];
+      if (!item || seen.has(idx)) continue;
+      seen.add(idx);
+      // o trecho do sinal é escolhido em CÓDIGO (frase literal do texto do item); o modelo só classifica
+      const quote = row.tipo === 'nenhum' ? '' : evidenceSentence(item.text, MIN_SIGNAL_QUOTE);
+      const grounded = quote.length >= MIN_SIGNAL_QUOTE && normalizeText(item.text).includes(normalizeText(quote));
+      const parsed = SignalAssessmentSchema.safeParse({
+        id: item.id,
+        rubric: { dor: row.dor, aderencia: row.fit, momento: row.momento, alcance: NEUTRAL_REACH, evidencia: grounded ? (quote.length >= 80 ? 5 : quote.length >= 40 ? 4 : 3) : 0 },
+        signals: grounded && row.tipo !== 'nenhum' ? [{ kind: row.tipo, quote }] : [],
+        flags: { minor_suspected: row.menor, sensitive_topic: row.sensivel },
+      });
+      if (parsed.success) kept.push(parsed.data);
     }
     return kept;
   }
@@ -353,14 +447,14 @@ export class OllamaLlmClient implements LlmClient {
   }
 }
 
-/** Agrupa itens para caber na janela de contexto (num_ctx) do modelo local. */
+/** Agrupa itens (até MAX_ITEMS_PER_CALL) para caber na janela de contexto (num_ctx) do modelo local. */
 export function chunkItems(items: readonly AssessItem[]): AssessItem[][] {
   const chunks: AssessItem[][] = [];
   let cur: AssessItem[] = [];
   let size = 0;
   for (const it of items) {
-    const n = Math.min(it.text.length, ITEM_CHARS) + 200;
-    if (cur.length > 0 && size + n > CHUNK_CHARS) {
+    const n = Math.min(it.text.length, ITEM_CHARS) + 60;
+    if (cur.length > 0 && (size + n > CHUNK_CHARS || cur.length >= MAX_ITEMS_PER_CALL)) {
       chunks.push(cur);
       cur = [];
       size = 0;
