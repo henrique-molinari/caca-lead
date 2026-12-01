@@ -22,6 +22,7 @@ export function createRealProviders(config: Config): EngineProviders {
     return {
       ...common,
       notices: [OLLAMA_NO_WEB_NOTICE],
+      prefilter: true,
       createLlm: (limits) =>
         createOllamaLlm({ host: config.ollamaHost, model: config.llmModel, limits: { maxCalls: limits.maxCalls, maxTokens: limits.maxTokens }, signal: limits.signal }),
       createConnectors: () => [createGithubConnector(), createHackerNewsConnector(), createStackExchangeConnector()],

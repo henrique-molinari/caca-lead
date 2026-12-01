@@ -4,7 +4,7 @@
  * já restringe kind 'api' a hosts oficiais e remove Authorization em redirecionamento entre origens).
  * NUNCA usamos o campo `email` do perfil ou de commits: ele nem é lido aqui.
  */
-import { asArray, asString, callApi, excerpt, isoOrUndefined, jsonBody } from './common.js';
+import { asArray, asString, callApi, excerpt, isoOrUndefined, jsonBody, memoFor, searchProgressive } from './common.js';
 import { SourceError, type AuthorProfile, type ConnectorContext, type OriginalItem, type RawCandidate, type SearchQuery, type SourceConnector } from '../types.js';
 
 const SOURCE = 'github';
@@ -54,36 +54,44 @@ export function parseGithubPostUrl(url: string): ParsedGithubUrl | null {
 }
 
 export function createGithubConnector(): SourceConnector {
+  const done = new Map<string, Set<string>>();
   return {
     id: 'github',
 
     async search(query: SearchQuery, ctx: ConnectorContext): Promise<RawCandidate[]> {
       const perPage = Math.min(Math.max(query.limit ?? 30, 1), 100);
-      const terms = searchTerms(query.text);
-      if (!terms) return [];
-      const q = `${terms} is:issue is:public created:>=${day(query.since)}`;
-      const params = new URLSearchParams({ q, sort: 'created', order: 'desc', per_page: String(perPage) });
-      const body = jsonBody(SOURCE, await callApi(SOURCE, ctx, `${API}/search/issues?${params.toString()}`, { headers: headers(ctx) }));
-      const out: RawCandidate[] = [];
-      for (const it of asArray(body['items'])) {
-        if ('pull_request' in it) continue;
-        const user = (it['user'] ?? {}) as Record<string, unknown>;
-        const login = asString(user['login']);
-        const url = asString(it['html_url']);
-        const text = `${asString(it['title'])}. ${asString(it['body'])}`;
-        if (!login || !parseGithubPostUrl(url) || !text.trim()) continue;
-        const publishedAt = isoOrUndefined(it['created_at']);
-        const type = accountType(user['type']);
-        out.push({
-          platform: 'github',
-          username: login,
-          postUrl: url,
-          evidenceQuote: excerpt(text),
-          ...(publishedAt ? { publishedAt } : {}),
-          sourceType: 'issue',
-          ...(type ? { authorProfile: { accountType: type } } : {}),
-        });
-      }
+      if (!searchTerms(query.text)) return [];
+      let usedTerms = '';
+      const out = await searchProgressive(query.text, async (text) => {
+        const terms = searchTerms(text);
+        usedTerms = terms;
+        if (!terms) return [];
+        const q = `${terms} is:issue is:public created:>=${day(query.since)}`;
+        const params = new URLSearchParams({ q, sort: 'created', order: 'desc', per_page: String(perPage) });
+        const body = jsonBody(SOURCE, await callApi(SOURCE, ctx, `${API}/search/issues?${params.toString()}`, { headers: headers(ctx) }));
+        const found: RawCandidate[] = [];
+        for (const it of asArray(body['items'])) {
+          if ('pull_request' in it) continue;
+          const user = (it['user'] ?? {}) as Record<string, unknown>;
+          const login = asString(user['login']);
+          const url = asString(it['html_url']);
+          const text2 = `${asString(it['title'])}. ${asString(it['body'])}`;
+          if (!login || !parseGithubPostUrl(url) || !text2.trim()) continue;
+          const publishedAt = isoOrUndefined(it['created_at']);
+          const type = accountType(user['type']);
+          found.push({
+            platform: 'github',
+            username: login,
+            postUrl: url,
+            evidenceQuote: excerpt(text2),
+            ...(publishedAt ? { publishedAt } : {}),
+            sourceType: 'issue',
+            ...(type ? { authorProfile: { accountType: type } } : {}),
+          });
+        }
+        return found;
+      }, memoFor(done, query.since));
+      const terms = usedTerms;
       if (ctx.githubToken) {
         try {
           out.push(...(await searchDiscussions(terms, query, ctx, perPage)));

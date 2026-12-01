@@ -17,7 +17,9 @@ describe('consultas de reserva determinísticas', () => {
     for (const x of q) ProposedQuerySchema.parse(x);
     expect(new Set(q.map((x) => x.language))).toEqual(new Set(['pt', 'en']));
     expect(q.every((x) => x.angle === 'demanda' || x.angle === 'dor')).toBe(true);
-    expect(q.some((x) => x.text.includes('relatórios manuais toda semana'))).toBe(true);
+    // consultas curtas: palavras-chave do perfil, no máximo 4 palavras
+    expect(q.every((x) => x.text.split(' ').length <= 4)).toBe(true);
+    expect(q.some((x) => x.text.includes('relatórios manuais'))).toBe(true);
     expect(new Set(q.map((x) => x.text)).size).toBe(8);
   });
 
@@ -37,8 +39,8 @@ describe('consultas de reserva determinísticas', () => {
     const p = basePhrases(profile, 'principal');
     const s = basePhrases(profile, 'sinonimos');
     const a = basePhrases(profile, 'adjacente');
-    expect(p).toContain('relatórios manuais toda semana');
-    expect(a).toEqual(['cobrança e prestação de contas']);
+    expect(p).toContain('relatórios manuais');
+    expect(a).toEqual(['cobrança prestação']);
     expect(s.length).toBeGreaterThan(0);
     expect(s.join(' ')).toContain('relatórios');
     expect(s.join(' ')).not.toMatch(/\b(para|que)\b/);
@@ -48,5 +50,16 @@ describe('consultas de reserva determinísticas', () => {
     const q = fallbackQueries({ profile: { ...profile, icpAdjacente: null }, count: 2, focus: 'adjacente' });
     expect(q).toHaveLength(2);
     expect(fallbackQueries({ profile, count: 0 })).toEqual([]);
+  });
+
+  it('com palavras do assunto, usa pares delas e muda a cada rodada', () => {
+    const topic = ['html', 'pdf', 'css', 'invoices', 'fonts', 'headers', 'footers'];
+    const a = basePhrases(profile, 'principal', topic);
+    expect(a.slice(0, 3)).toEqual(['html pdf', 'html css', 'pdf css']);
+    expect(basePhrases(profile, 'adjacente', topic)[0]).toBe('html');
+    expect(basePhrases(profile, 'sinonimos', topic)[0]).toBe('invoices fonts');
+    const q = fallbackQueries({ profile, count: 6, topic });
+    expect(q.every((x) => x.text.split(' ').length <= 4)).toBe(true);
+    expect(q.some((x) => x.text.includes('html pdf'))).toBe(true);
   });
 });

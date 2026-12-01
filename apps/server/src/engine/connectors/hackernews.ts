@@ -3,7 +3,7 @@
  * search_by_date (mais recentes) com tags (story,comment) e numericFilters por created_at_i.
  * Item original: /api/v1/items/{id}. Detalhes e limites em docs/FONTES.md.
  */
-import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain } from './common.js';
+import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, memoFor, searchProgressive } from './common.js';
 import type { ConnectorContext, OriginalItem, RawCandidate, SearchQuery, SourceConnector } from '../types.js';
 import { SourceError } from '../types.js';
 
@@ -15,37 +15,40 @@ export function hnItemUrl(id: string): string {
 }
 
 export function createHackerNewsConnector(): SourceConnector {
+  const done = new Map<string, Set<string>>();
   return {
     id: 'hackernews',
 
     async search(query: SearchQuery, ctx: ConnectorContext): Promise<RawCandidate[]> {
       const since = Math.floor(query.since.getTime() / 1000);
-      const params = new URLSearchParams({
-        query: query.text,
-        tags: '(story,comment)',
-        numericFilters: `created_at_i>${since}`,
-        hitsPerPage: String(Math.min(Math.max(query.limit ?? 30, 1), 100)),
-      });
-      const body = jsonBody(SOURCE, await callApi(SOURCE, ctx, `${BASE}/search_by_date?${params.toString()}`));
-      const out: RawCandidate[] = [];
-      for (const h of asArray(body['hits'])) {
-        const id = asString(h['objectID']);
-        const author = asString(h['author']);
-        if (!/^\d{1,12}$/.test(id) || !author) continue;
-        const isComment = asString(h['comment_text']) !== '';
-        const text = plain(isComment ? asString(h['comment_text']) : `${asString(h['title'])} ${asString(h['story_text'])}`);
-        if (!text) continue;
-        const publishedAt = isoFromUnix(h['created_at_i']);
-        out.push({
-          platform: 'hackernews',
-          username: author,
-          postUrl: hnItemUrl(id),
-          evidenceQuote: excerpt(text),
-          ...(publishedAt ? { publishedAt } : {}),
-          sourceType: isComment ? 'comment' : 'story',
+      return searchProgressive(query.text, async (text) => {
+        const params = new URLSearchParams({
+          query: text,
+          tags: '(story,comment)',
+          numericFilters: `created_at_i>${since}`,
+          hitsPerPage: String(Math.min(Math.max(query.limit ?? 30, 1), 100)),
         });
-      }
-      return out;
+        const body = jsonBody(SOURCE, await callApi(SOURCE, ctx, `${BASE}/search_by_date?${params.toString()}`));
+        const out: RawCandidate[] = [];
+        for (const h of asArray(body['hits'])) {
+          const id = asString(h['objectID']);
+          const author = asString(h['author']);
+          if (!/^\d{1,12}$/.test(id) || !author) continue;
+          const isComment = asString(h['comment_text']) !== '';
+          const t = plain(isComment ? asString(h['comment_text']) : `${asString(h['title'])} ${asString(h['story_text'])}`);
+          if (!t) continue;
+          const publishedAt = isoFromUnix(h['created_at_i']);
+          out.push({
+            platform: 'hackernews',
+            username: author,
+            postUrl: hnItemUrl(id),
+            evidenceQuote: excerpt(t),
+            ...(publishedAt ? { publishedAt } : {}),
+            sourceType: isComment ? 'comment' : 'story',
+          });
+        }
+        return out;
+      }, memoFor(done, query.since));
     },
 
     async fetchOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {

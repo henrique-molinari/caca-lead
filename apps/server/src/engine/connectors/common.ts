@@ -1,5 +1,6 @@
 /** Utilitários comuns dos conectores: chamada via safe-fetch e mapeamento de falhas para SourceError. */
 import { SafeFetchError, type SafeResponse } from '../../net/safe-fetch.js';
+import { keywordQuery } from '../keywords.js';
 import { htmlToText } from '../text.js';
 import { SourceError, type ConnectorContext } from '../types.js';
 
@@ -99,4 +100,41 @@ export function isoOrUndefined(v: unknown): string | undefined {
   if (typeof v !== 'string') return undefined;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+/**
+ * As APIs de busca exigem todas as palavras (AND): frase longa devolve zero. Busca primeiro com as
+ * 4 palavras-chave finais da consulta; se vier vazio e houver mais de 2, tenta de novo só com as 2
+ * finais. Falha na segunda tentativa não derruba a busca (a primeira já respondeu).
+ */
+export async function searchProgressive<T>(text: string, run: (query: string) => Promise<T[]>, done?: Set<string>): Promise<T[]> {
+  const raw = text.replace(/\s+/g, ' ').trim().slice(0, 100);
+  const four = keywordQuery(text, 4) || raw;
+  if (!four) return [];
+  // `done`: consultas já feitas neste conector (nesta busca); repetir só gasta cota da API e devolve os mesmos itens
+  const once = async (q: string): Promise<T[]> => {
+    if (done?.has(q)) return [];
+    done?.add(q);
+    return run(q);
+  };
+  const first = await once(four);
+  if (first.length > 0) return first;
+  const two = keywordQuery(text, 2);
+  if (!two || two === four) return first;
+  try {
+    return await once(two);
+  } catch {
+    return first;
+  }
+}
+
+/** Consultas já feitas neste conector, separadas pela data de início da janela (rodadas de 12 e 24 meses repetem palavras). */
+export function memoFor(memo: Map<string, Set<string>>, since: Date): Set<string> {
+  const key = since.toISOString().slice(0, 10);
+  let set = memo.get(key);
+  if (!set) {
+    set = new Set();
+    memo.set(key, set);
+  }
+  return set;
 }

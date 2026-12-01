@@ -16,6 +16,7 @@ import { DATE_UNAVAILABLE, LeadSchema, type Lead, type Search, type SearchEvent,
 import { HttpError } from '../errors.js';
 import { SearchRepo, emptyStats, type SearchStats } from '../searches-repo.js';
 import { extractContacts } from './contacts.js';
+import { hasNeedCue } from './cues.js';
 import { dedupe } from './dedupe.js';
 import { anySuppressed, candidateKeys, type SuppressionList } from '../suppression.js';
 import { isBot, isProductOwner, screenCandidate } from './exclusions.js';
@@ -43,6 +44,8 @@ export interface EngineProviders {
   stackExchangeKey?: string | undefined;
   /** Avisos informativos do provedor (ex.: fonte web desativada no modo Ollama), emitidos uma vez por busca. */
   notices?: readonly { code: string; message: string }[];
+  /** Filtro barato em código antes do modelo (modo Ollama): sem indício de pedido/dor, o candidato é descartado sem gastar chamada. */
+  prefilter?: boolean;
 }
 
 export interface OrchestratorOptions {
@@ -79,6 +82,13 @@ export function planRound(round: number): RoundPlan {
   const focuses: QueryFocus[] = ['principal', 'sinonimos', 'adjacente'];
   const idx = round - 1;
   return { focus: focuses[idx % 3] ?? 'sinonimos', months: idx < 3 ? 12 : 24 };
+}
+
+/** Código curto e estável da mensagem (o mesmo aviso repetido não vira aviso novo). */
+function shortHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
 }
 
 class Limiter {
@@ -313,7 +323,7 @@ export class SearchOrchestrator {
       ...(o.providers.githubToken ? { githubToken: o.providers.githubToken } : {}),
       ...(o.providers.stackExchangeKey ? { stackExchangeKey: o.providers.stackExchangeKey } : {}),
       signal,
-      warn: (m) => warn(`aviso_fonte_${warned.size}`, m),
+      warn: (m) => warn(`aviso_fonte_${shortHash(m)}`, m),
     });
 
     /** Chama uma operação de fonte: falhas viram aviso e espera com teto; nunca derrubam a busca. */
@@ -434,7 +444,7 @@ export class SearchOrchestrator {
                 stats.sources[connector.id] = (stats.sources[connector.id] ?? 0) + 1;
                 const found = await guarded(connector, () => connector.search({ text: query.text, since, limit: 30, language: query.language }, ctx()));
                 if (!found || found.length === 0) return progress();
-                await this.#processCandidates({ found, connectorById, ctx, http: o.providers.http, llm, profile: profile as ProductProfile, owner, seen, stats, kept, run, repo, emit, discard, shouldStop, absorbLlmError, guarded, raced, signal, now: this.#now });
+                await this.#processCandidates({ found, connectorById, ctx, http: o.providers.http, llm, profile: profile as ProductProfile, owner, seen, stats, kept, run, repo, emit, discard, shouldStop, absorbLlmError, guarded, raced, signal, now: this.#now, prefilter: o.providers.prefilter === true });
                 progress();
               }),
             );
@@ -495,6 +505,11 @@ export class SearchOrchestrator {
         a.discard('suprimido');
         continue;
       }
+      // modo Ollama: sem indício de pedido/dor nem no trecho inicial, nem busca a fonte (poupa cota de API e tempo)
+      if (a.prefilter && !hasNeedCue(c.evidenceQuote)) {
+        a.discard('sem_sinal');
+        continue;
+      }
       const r = await a.raced(verifyCandidate(c, { connectors, ctx: a.ctx() }).catch(() => ({ ok: false as const, reason: 'fonte_inacessivel' as const })));
       if (r === null) return;
       if (!r.ok) {
@@ -502,6 +517,10 @@ export class SearchOrchestrator {
         continue;
       }
       a.stats.verified++;
+      if (a.prefilter && !hasNeedCue(r.originalText)) {
+        a.discard('sem_sinal'); // sem indício de pedido ou dor: nem chega ao modelo
+        continue;
+      }
       verified.push({ v: r.verified, text: r.originalText });
     }
 
@@ -660,4 +679,5 @@ interface ProcessArgs {
   raced: <T>(p: Promise<T>) => Promise<T | null>;
   signal: AbortSignal;
   now: () => number;
+  prefilter: boolean;
 }
