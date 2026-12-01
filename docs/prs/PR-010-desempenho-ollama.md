@@ -64,11 +64,18 @@ Sem rota, dependência ou segredo novos. As medições reais usaram só contagen
 - O filtro de indício de pedido (palavras e interrogação) elimina candidatos sem esses indícios no trecho inicial: pode perder pedidos escritos sem nenhuma dessas palavras; só elimina, nunca promove.
 - A nota única do modelo reduz a nuance do ranking (dor, aderência e momento recebem a mesma nota; alcance é neutro).
 - Qualidade em outros produtos, falsos positivos fora dos 12 posts sintéticos e velocidade em outras GPUs: NÃO VERIFICADOS.
-- osv-scanner: `cross-spawn` (dev, via eslint) com achado crítico novo, correção dentro da quarentena de 7 dias do `.npmrc` até 2026-12-05 (ver seção 5).
+- PENDÊNCIA DO DONO (2026-12-05): osv-scanner aponta `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, CVSS 9.2), só dev via eslint, não alcançável; registrado como MM-SUP-05-2 (ALTA fora de alcance, ABERTO) no SECURITY-REPORT.md. A correção 7.1.0 é de 2026-11-28 e a quarentena do `.npmrc` (`min-release-age=7`) só a libera em 2026-12-05. Sem exceção nem override agora. Comando sugerido para depois dessa data: `npm install cross-spawn@7.1.0 --save-dev --save-exact` (ou `overrides` na raiz), seguido de lint, testes e osv-scanner. Dono: Henrique Molinari.
 - Stack Exchange sem chave: a cota diária apareceu como `fonte_stackexchange_rate_limited` na medição do site.
 
 ## 9. Parecer do revisor
-(pendente)
+v1: REPROVADO (revisor). D1 MÉDIA: a nota única virava dor = aderência = momento, alcance fixo 3 e evidência pelo tamanho da frase (80+ caracteres valia 5); nota 2 com frase longa pontuava 52 e entrava, e `evidenceSentence` caía na primeira frase qualquer quando nenhuma tinha indício. D2 BAIXA: o prompt das flags de menor e tema sensível perdeu o "na dúvida, marque 1". D3: registrar o achado do osv-scanner (cross-spawn).
+
+Correções (teste que falhava antes, commit separado):
+- D1: só existe sinal com nota do modelo >= 3 E uma frase do texto com indício de pedido ou dor (`evidenceSentence(..., requireCue)`; sem indício, sem trecho). Nota 3 exige pedido explícito (demanda); nota 4 ou 5 aceita também relato de dor. A evidência é fixa (3 para pedido, 2 para dor) e NÃO depende do tamanho; o alcance baixou para 2. Com a pontuação do motor (mínimo 50, inalterada): nota 2 nunca entra; nota 3 com pedido e data conhecida pontua 57 e entra, mas sem data cai para 49 e não entra; nota 3 só com dor não tem sinal; nota 4 e 5 com indício entram, e a 5 pontua mais. Testes: `llm-ollama.test.ts` (limiares via `evaluateLead`) e `cues.test.ts`.
+- Expectativas ajustadas nos testes (não enfraquecidas): alcance 3 para 2 e evidência passou a ser exatamente 3 (antes, `>= 3`); o teste antigo "nota 2 gera sinal" foi substituído pelos limiares acima, mais estritos. Os testes ponta a ponta sintéticos continuam passando sem mudança (20+ leads, injeção, JSON inválido).
+- D2: o prompt voltou a dizer "na dúvida, marque 1" para menor e sensível; teste confirma o prompt e que menor ou sensível marcado descarta (`menor_ou_sensivel`).
+- D3: registrado na seção 8 e no SECURITY-REPORT.md como MM-SUP-05-2; sem exceção nem override.
+(pendente: parecer v2)
 
 ## 10. Status
-Em revisão (sem merge).
+Em revisão após correções da v1 (sem merge).

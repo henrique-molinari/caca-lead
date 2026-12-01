@@ -25,7 +25,7 @@ Ficou de fora:
 | Severidade | Abertos |
 |---|---|
 | CRÍTICA | 0 |
-| ALTA | 0 |
+| ALTA | 1 (MM-SUP-05-2, aberto, prazo 2026-12-05) |
 | MÉDIA | 2 (MM-IA-08-1, aberto para decisão do dono; MM-AGT-01-1, com exceção EXC-001) |
 | BAIXA | 4 (MM-CRY-01-1 e MM-WEB-08-1, para decisão do dono; MM-SUP-06-1; MM-GIT-08-1) |
 | Corrigidos na branch `fix/achados-auditoria` | 6 (MM-DATA-03-1 MÉDIA; MM-API-08-1, MM-AUTHN-03-1, MM-LOG-01-1, MM-IA-07-1, MM-AUTHN-02-1 BAIXA) |
@@ -138,7 +138,7 @@ Legenda: C = CONFORME, NC = NÃO CONFORME, NA = NÃO SE APLICA, NV = NÃO VERIFI
 | SUP-02 | C | `.npmrc` `ignore-scripts=true`; triagem sem scripts de instalação |
 | SUP-03 | C | `.npmrc` `min-release-age=7`; `dependabot.yml` com `cooldown: 7` |
 | SUP-04 | C | Cada dependência com motivo em `docs/DEPENDENCIAS.md`; `npm audit signatures` verificado |
-| SUP-05 | C | osv-scanner e npm audit com 0 (seção 3) |
+| SUP-05 | NC | osv-scanner e npm audit com 0 na auditoria; em 2026-12-01 o osv-scanner passou a apontar `cross-spawn` 7.0.6 (dev, via eslint). Achado MM-SUP-05-2 |
 | SUP-06 | NC | `engines.node >=24`, mas o README não tem tabela de fim de suporte. Achado MM-SUP-06-1 |
 | SUP-07 | C | Lockfile sem `react-server-dom-*` nem `next`; react 19.3.1 (versão corrigida) |
 | SUP-08 | C | Front sem script de terceiro; CSP `script-src 'self'`; `index.html` sem inline |
@@ -376,6 +376,16 @@ Controle: GIT-08           OWASP: A08:2025
 Local: histórico git
 Cenario: commits sem assinatura; merges em development feitos localmente, sem CI remoto.
 Correcao proposta: assinar commits (SSH ou GPG) e passar os merges por PR no GitHub com CI (ação humana).
+Situacao: ABERTO
+```
+
+```text
+ID: MM-SUP-05-2           Severidade: ALTA (crítica fora de alcance, guia 1.6)
+Controle: SUP-05           Advisory: GHSA-ghv9-86vm-4v8m (CVSS 9.2)
+Local: package-lock.json, `cross-spawn` 7.0.6, dependência de DESENVOLVIMENTO trazida só por `eslint` 10.15.0
+Cenario: aviso novo no osv-scanner (2026-12-01). O pacote só roda no lint do desenvolvedor, nunca no servidor nem com entrada de usuário: não alcançável pela aplicação. Pelo guia 1.6, crítica fora de alcance é ALTA, prazo de 7 dias.
+Correcao proposta: versão corrigida 7.1.0 (publicada em 2026-11-28). O `.npmrc` tem `min-release-age=7` (quarentena de versões novas), então a instalação só é permitida a partir de 2026-12-05. NENHUMA exceção e NENHUM override foi criado agora. Depois dessa data: `npm install cross-spawn@7.1.0 --save-dev --save-exact` (ou `overrides: { "cross-spawn": "7.1.0" }` no package.json da raiz, se o eslint não aceitar), `npm run lint`, `npm test` e `osv-scanner scan source -r .`.
+Dono: Henrique Molinari.   Prazo: 2026-12-05 (7 dias a contar de 2026-11-28).
 Situacao: ABERTO
 ```
 
