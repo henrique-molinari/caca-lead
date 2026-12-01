@@ -67,4 +67,4 @@ APROVADO com 2 ressalvas BAIXA (revisor). Correções aplicadas nesta branch, co
 - O2 (BAIXA, `ollama-http.ts`): o endereço remoto só era conferido depois de conectar. Agora `localhost` é normalizado para `127.0.0.1` em `parseOllamaHost`, então só se conecta em IP literal loopback e não há resolução de nome antes de enviar o corpo; a conferência do socket permanece como defesa extra. Testes em `ollama-http.test.ts` e `config.test.ts`.
 
 ## 10. Status
-Aprovado com ressalvas corrigidas; aguardando autorização de merge.
+Mergeado em development (parecer: APROVADO com 2 ressalvas BAIXA corrigidas; suíte 655/655 verde em 10 execuções).
