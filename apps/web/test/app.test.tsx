@@ -111,6 +111,7 @@ describe('progresso por SSE', () => {
     await user.click(screen.getByRole('button', { name: 'Buscar leads' }));
 
     await screen.findByRole('button', { name: 'Cancelar' });
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     const es = ES.instances.at(-1)!;
     expect(es.url).toBe(`/api/searches/${ID}/events`);
 
@@ -143,7 +144,8 @@ describe('progresso por SSE', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText(/Rodada 1 de busca/)).toBeInTheDocument();
-    expect(ES.instances).toHaveLength(1);
+    // o texto vem do estado; o EventSource nasce no efeito seguinte: espera pela condição, não pela ordem
+    await waitFor(() => expect(ES.instances).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Buscar leads' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(await screen.findByRole('heading', { name: 'Busca cancelada' })).toBeInTheDocument();
@@ -157,6 +159,7 @@ describe('progresso por SSE', () => {
     });
     render(<App />);
     await screen.findByText(/Rodada 1 de busca/);
+    await waitFor(() => expect(ES.instances.length).toBeGreaterThan(0));
     const es = ES.instances[0]!;
     act(() => es.emit('progress', { phase: 'x' }));
     expect(screen.getByText(/Rodada 1 de busca/)).toBeInTheDocument();

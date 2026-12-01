@@ -1,7 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import type { Lead, Search, SearchProgress } from '@caca-lead/shared';
 import { afterEach, vi } from 'vitest';
+
+// Causa raiz da instabilidade: findBy*/waitFor usam por padrão 1 s de teto. Com os 28 arquivos de teste em
+// paralelo (jsdom + fetch/SSE falsos encadeados), a CPU disputada estoura 1 s sem que o app esteja errado.
+// As esperas continuam por CONDIÇÃO (retornam assim que ela vale); só o teto sobe, então não deixa nada lento.
+configure({ asyncUtilTimeout: 15_000 });
 
 afterEach(() => {
   cleanup();
