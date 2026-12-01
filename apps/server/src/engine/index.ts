@@ -17,6 +17,8 @@ export * from './exclusions.js';
 export * from './dedupe.js';
 export * from './contacts.js';
 export * from './llm.js';
+export * from './llm-ollama.js';
+export * from './fallback-queries.js';
 export * from './product.js';
 export { createHackerNewsConnector } from './connectors/hackernews.js';
 export { createGithubConnector } from './connectors/github.js';

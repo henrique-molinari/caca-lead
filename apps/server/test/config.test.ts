@@ -118,6 +118,16 @@ describe('provedor de LLM (Ollama)', () => {
     expect(() => loadConfig({ LLM_PROVIDER: 'ollama', APP_PASSWORD: 'p'.repeat(16) })).toThrow(/SESSION_SECRET/);
   });
 
+  it('com ollama, os padrões de tempo, chamadas e concorrência são mais folgados e continuam configuráveis', () => {
+    const c = loadConfig({ ...base, LLM_PROVIDER: 'ollama' });
+    expect(c.limits.maxMinutes).toBe(60);
+    expect(c.limits.maxLlmCalls).toBe(400);
+    expect(c.searchConcurrency).toBe(2);
+    const o = loadConfig({ ...base, LLM_PROVIDER: 'ollama', LIMIT_MAX_MINUTES: '10', LIMIT_MAX_LLM_CALLS: '50', SEARCH_CONCURRENCY: '1' });
+    expect([o.limits.maxMinutes, o.limits.maxLlmCalls, o.searchConcurrency]).toEqual([10, 50, 1]);
+    expect(() => loadConfig({ ...base, LLM_PROVIDER: 'ollama', LIMIT_MAX_MINUTES: '0' })).toThrow(/LIMIT_MAX_MINUTES/);
+  });
+
   it('rejeita provedor desconhecido', () => {
     expect(() => loadConfig({ ...base, LLM_PROVIDER: 'openai' })).toThrow(/LLM_PROVIDER/);
   });

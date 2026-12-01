@@ -12,6 +12,9 @@ export class ConfigError extends Error {
   }
 }
 
+/** Modelo local é mais lento e não cobra por chamada: padrões mais folgados (continuam editáveis por variável). */
+const LOCAL_DEFAULTS = { maxMinutes: 60, maxLlmCalls: 400, concurrency: 2 } as const;
+
 const positiveInt = z.coerce.number().int().positive();
 
 export const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
@@ -39,11 +42,11 @@ const EnvSchema = z.object({
   RETENTION_DAYS: positiveInt.default(30),
   LIMIT_MAX_LEADS: positiveInt.default(200),
   LIMIT_MAX_WEB_SEARCHES: positiveInt.default(60),
-  LIMIT_MAX_MINUTES: positiveInt.default(20),
-  LIMIT_MAX_LLM_CALLS: positiveInt.default(150),
+  LIMIT_MAX_MINUTES: positiveInt.optional(),
+  LIMIT_MAX_LLM_CALLS: positiveInt.optional(),
   LIMIT_MAX_TOKENS: positiveInt.default(1_500_000),
   MIN_LEADS_TARGET: positiveInt.default(20),
-  SEARCH_CONCURRENCY: positiveInt.default(4),
+  SEARCH_CONCURRENCY: positiveInt.optional(),
 });
 
 export interface Config {
@@ -94,6 +97,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   if ((cleaned['LLM_PROVIDER'] ?? 'anthropic') === 'anthropic' && cleaned['ANTHROPIC_API_KEY'] === undefined) report('ANTHROPIC_API_KEY');
   if (!parsed.success || names.length > 0) throw new ConfigError(names, details);
   const e = parsed.data;
+  const local = e.LLM_PROVIDER === 'ollama';
   return {
     llmProvider: e.LLM_PROVIDER,
     ...(e.LLM_PROVIDER === 'anthropic' && e.ANTHROPIC_API_KEY !== undefined ? { anthropicApiKey: e.ANTHROPIC_API_KEY } : {}),
@@ -109,11 +113,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     limits: {
       maxLeads: e.LIMIT_MAX_LEADS,
       maxWebSearches: e.LIMIT_MAX_WEB_SEARCHES,
-      maxMinutes: e.LIMIT_MAX_MINUTES,
-      maxLlmCalls: e.LIMIT_MAX_LLM_CALLS,
+      maxMinutes: e.LIMIT_MAX_MINUTES ?? (local ? LOCAL_DEFAULTS.maxMinutes : 20),
+      maxLlmCalls: e.LIMIT_MAX_LLM_CALLS ?? (local ? LOCAL_DEFAULTS.maxLlmCalls : 150),
       maxTokens: e.LIMIT_MAX_TOKENS,
     },
     minLeadsTarget: e.MIN_LEADS_TARGET,
-    searchConcurrency: e.SEARCH_CONCURRENCY,
+    searchConcurrency: e.SEARCH_CONCURRENCY ?? (local ? LOCAL_DEFAULTS.concurrency : 4),
   };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ProductError, parseProductUrl, understandProduct } from '../../src/engine/product.js';
 import { SafeFetchError } from '../../src/net/safe-fetch.js';
-import type { LlmClient, ProductProfile } from '../../src/engine/llm.js';
+import { LlmError, type LlmClient, type ProductProfile } from '../../src/engine/llm.js';
 import { FakeHttp, reply } from './helpers.js';
 
 const profile: ProductProfile = {
@@ -46,6 +46,28 @@ describe('parseProductUrl', () => {
 
   it.each(['', 'lixo', 'ftp://example.com', 'https://user:pw@example.com', 'https://github.com/acme', 'https://github.com/', 'javascript:alert(1)', 'https://127.0.0.1/x'])('rejeita %j', (u) => {
     expect(() => parseProductUrl(u)).toThrowError(ProductError);
+  });
+});
+
+describe('understandProduct: erros do Ollama local', () => {
+  const html = `<html><body><p>${LONG}</p></body></html>`;
+  for (const [c, msg] of [
+    ['ollama_modelo_ausente', 'O modelo "m" não está baixado. Rode no terminal: ollama pull m'],
+    ['ollama_indisponivel', 'Não foi possível falar com o Ollama. Rode "ollama serve".'],
+  ] as const) {
+    it(`${c}: a mensagem em português com o comando de correção chega ao usuário`, async () => {
+      const http = new FakeHttp().set('https://site.example.com/', reply(html));
+      const l: Pick<LlmClient, 'buildProfile'> = { buildProfile: () => Promise.reject(new LlmError(c, msg)) };
+      const e = await understandProduct('https://site.example.com', { http, llm: l }).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(ProductError);
+      expect((e as ProductError).code).toBe('perfil_indisponivel');
+      expect((e as ProductError).message).toBe(msg);
+    });
+  }
+  it('outras falhas continuam com a mensagem genérica', async () => {
+    const http = new FakeHttp().set('https://site.example.com/', reply(html));
+    const e = await understandProduct('https://site.example.com', { http, llm: llm({}, true) }).catch((x: unknown) => x);
+    expect((e as ProductError).message).toContain('Tente de novo');
   });
 });
 
