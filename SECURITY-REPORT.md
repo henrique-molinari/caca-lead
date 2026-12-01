@@ -420,3 +420,7 @@ Situacao: ABERTO
 Riscos aceitos citados em `docs/FONTES.md` (CSS externo, heurística de autoria) ainda **não** estão em `SECURITY-EXCEPTIONS.md` com dono e validade. Recomenda-se registrá-los (MM-IA-08-1).
 
 Proibido concluir que o sistema está seguro: o que está acima é o que foi verificado em 2026-11-29, no commit `7f23840`, com as ferramentas e limites declarados.
+
+## 9. Atualização de superfície: provedor Ollama (PR-009, `feat/provedor-ollama`)
+
+Nova superfície: cliente HTTP restrito ao Ollama local (`apps/server/src/net/ollama-http.ts`) e provedor `llm-ollama.ts`, ativados só com `LLM_PROVIDER=ollama`. O `safe-fetch` NÃO foi relaxado. Controles: `OLLAMA_HOST` validado na configuração (somente loopback, `http`, sem credenciais, caminho ou parâmetros; recusa a inicialização); cliente de uma função com lista fixa de caminho (`/api/chat`), sem redirecionamento, com limite de tempo, de tamanho e AbortSignal, e conferência do endereço remoto do socket; saída do modelo sempre validada com os esquemas Zod estritos; conteúdo externo como dado delimitado; nenhuma verificação em código foi alterada. Nenhuma rota nova e nenhuma dependência nova. Sem novo achado. Evidência: testes em `ollama-http.test.ts`, `llm-ollama.test.ts`, `e2e-ollama.test.ts`, `config.test.ts`. NÃO VERIFICADO: comportamento com um Ollama real (ver README) e o risco residual de um processo local malicioso escutando na porta configurada (fora do modelo de ameaça de uma aplicação local de usuário único).

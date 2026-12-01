@@ -30,6 +30,9 @@ Consulta feita em 2026-11-29 (fase 2A). Só APIs oficiais e páginas públicas v
 - `blocked_domains`: linkedin.com, instagram.com, facebook.com, x.com, twitter.com, reddit.com, tiktok.com. Resultados são apenas candidatos: a URL precisa estar entre os resultados reais da busca e a página é obtida de novo pelo safe-fetch (robots) para verificar autor (marcação de autoria) e trecho.
 - Organização pode desabilitar a ferramenta no Console: nesse caso a API devolve 400, tratado como indisponível.
 
+## Modo gratuito (Ollama): a fonte web fica desativada
+Com `LLM_PROVIDER=ollama` a fonte `web` não é criada (a busca na web é uma ferramenta do provedor pago e o modelo local não a tem). A busca emite um aviso informativo único (`web_desativada_ollama`) e segue com GitHub, Hacker News e Stack Exchange, cujos conectores e verificações em código (autor e trecho na fonte, robô, dono do produto, supressão, janela de tempo) não mudam. `webSearches` fica em 0 no progresso.
+
 ## Risco aceito: CSS externo e ocultação de texto
 O texto visível é calculado sem renderizar a página. Tratamos atributo `hidden`, `aria-hidden`, classes comuns de ocultação, estilos inline, regras de `<style>` do próprio documento (seletores simples; regra complexa descarta a página) e texto da cor do fundo declarado. Folhas de estilo externas (`<link rel="stylesheet">`) NÃO são baixadas nem interpretadas: um site que oculte texto só por CSS externo pode ter esse texto considerado visível. RISCO ACEITO, mitigado porque o lead exige autor e trecho no mesmo contêiner de autoria e a verificação descarta na dúvida. Descartar toda página com `<link rel="stylesheet">` não é necessário (quase todo site tem).
 

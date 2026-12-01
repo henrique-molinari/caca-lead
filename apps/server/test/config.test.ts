@@ -94,6 +94,66 @@ describe('loadConfig', () => {
   });
 });
 
+describe('provedor de LLM (Ollama)', () => {
+  const base = { APP_PASSWORD: 'p'.repeat(16), SESSION_SECRET: 'x'.repeat(32) };
+
+  it('padrão continua anthropic, exige a chave e usa o modelo Claude', () => {
+    const c = loadConfig(valid);
+    expect(c.llmProvider).toBe('anthropic');
+    expect(c.ollamaHost).toBe('http://127.0.0.1:11434');
+    expect(() => loadConfig(base)).toThrow(/ANTHROPIC_API_KEY/);
+  });
+
+  it('com ollama a chave da Anthropic deixa de ser obrigatória e o modelo padrão é local', () => {
+    const c = loadConfig({ ...base, LLM_PROVIDER: 'ollama' });
+    expect(c.llmProvider).toBe('ollama');
+    expect(c.anthropicApiKey).toBeUndefined();
+    expect(c.llmModel).toBe('qwen2.5:7b-instruct');
+    expect(c.ollamaHost).toBe('http://127.0.0.1:11434');
+    expect(loadConfig({ ...base, LLM_PROVIDER: 'ollama', LLM_MODEL: 'llama3.1:8b' }).llmModel).toBe('llama3.1:8b');
+  });
+
+  it('com ollama, APP_PASSWORD e SESSION_SECRET continuam obrigatórias', () => {
+    expect(() => loadConfig({ LLM_PROVIDER: 'ollama', SESSION_SECRET: 'x'.repeat(32) })).toThrow(/APP_PASSWORD/);
+    expect(() => loadConfig({ LLM_PROVIDER: 'ollama', APP_PASSWORD: 'p'.repeat(16) })).toThrow(/SESSION_SECRET/);
+  });
+
+  it('com ollama, os padrões de tempo, chamadas e concorrência são mais folgados e continuam configuráveis', () => {
+    const c = loadConfig({ ...base, LLM_PROVIDER: 'ollama' });
+    expect(c.limits.maxMinutes).toBe(60);
+    expect(c.limits.maxLlmCalls).toBe(400);
+    expect(c.searchConcurrency).toBe(2);
+    const o = loadConfig({ ...base, LLM_PROVIDER: 'ollama', LIMIT_MAX_MINUTES: '10', LIMIT_MAX_LLM_CALLS: '50', SEARCH_CONCURRENCY: '1' });
+    expect([o.limits.maxMinutes, o.limits.maxLlmCalls, o.searchConcurrency]).toEqual([10, 50, 1]);
+    expect(() => loadConfig({ ...base, LLM_PROVIDER: 'ollama', LIMIT_MAX_MINUTES: '0' })).toThrow(/LIMIT_MAX_MINUTES/);
+  });
+
+  it('rejeita provedor desconhecido', () => {
+    expect(() => loadConfig({ ...base, LLM_PROVIDER: 'openai' })).toThrow(/LLM_PROVIDER/);
+  });
+
+  it('aceita só hosts loopback em OLLAMA_HOST (e normaliza)', () => {
+    for (const h of ['http://127.0.0.1:11434', 'http://localhost:11434/', 'http://[::1]:11434', 'http://127.0.0.2:9999']) {
+      expect(() => loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: h })).not.toThrow();
+    }
+    expect(loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: 'http://localhost:11434/' }).ollamaHost).toBe('http://127.0.0.1:11434');
+  });
+
+  it('recusa OLLAMA_HOST que não seja loopback, sem vazar o valor', () => {
+    for (const h of ['http://192.168.0.10:11434', 'http://10.0.0.5:11434', 'http://ollama.exemplo.com:11434', 'https://127.0.0.1:11434', 'http://user:senha@127.0.0.1:11434', 'http://127.0.0.1:11434/api', 'http://0.0.0.0:11434', 'http://127.0.0.1.exemplo.com', 'http://[::ffff:10.0.0.1]:11434', 'nao-e-url']) {
+      let msg = '';
+      try {
+        loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: h });
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg, h).toContain('OLLAMA_HOST');
+      expect(msg).not.toContain('senha');
+      expect(msg).not.toContain('192.168');
+    }
+  });
+});
+
 describe('inicialização do processo', () => {
   const require = createRequire(import.meta.url);
   const tsxLoader = pathToFileURL(require.resolve('tsx')).href;
@@ -120,6 +180,19 @@ describe('inicialização do processo', () => {
     expect(r.stderr).toContain('APP_PASSWORD');
     expect(r.stderr).not.toContain('sk-ant-sintetica');
     expect(r.stderr).not.toContain('y'.repeat(40));
+  });
+
+  it('com LLM_PROVIDER=ollama também sai com código 1 sem APP_PASSWORD (sem padrão)', () => {
+    const r = run({ LLM_PROVIDER: 'ollama', SESSION_SECRET: 'y'.repeat(40) });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('APP_PASSWORD');
+    expect(r.stderr).not.toContain('ANTHROPIC_API_KEY');
+  });
+
+  it('com OLLAMA_HOST fora do loopback sai com código 1', () => {
+    const r = run({ LLM_PROVIDER: 'ollama', OLLAMA_HOST: 'http://192.168.0.9:11434', APP_PASSWORD: 'p'.repeat(16), SESSION_SECRET: 'y'.repeat(40) });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('OLLAMA_HOST');
   });
 
   it('sai com código 1 sem nenhuma variável', () => {

@@ -241,6 +241,31 @@ describe('orquestrador: contatos por código', () => {
   });
 });
 
+describe('orquestrador: avisos informativos do provedor (modo Ollama)', () => {
+  it('emite cada aviso uma vez, sem erro, e a busca segue com as fontes ativas', async () => {
+    const gh = new FakeConnector('github', makeItems('gh', 6), 3, 'issue');
+    const s = setup([gh], { maxRounds: 3 });
+    s.orch = new SearchOrchestrator({
+      providers: { ...providersFor(s.llm, [gh], s.http), notices: [{ code: 'web_desativada_ollama', message: 'Modo gratuito: fonte web desativada.' }] },
+      repo: s.repo,
+      suppression: s.store,
+      limits: LIMITS,
+      minLeadsTarget: 20,
+      concurrency: 4,
+      now: () => NOW,
+      sleep: () => Promise.resolve(),
+      maxRounds: 3,
+    });
+    const r = await run(s);
+    const notices = s.events.filter((e) => e.type === 'warning' && e.data.code === 'web_desativada_ollama');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ data: { message: 'Modo gratuito: fonte web desativada.' } });
+    expect(r.search.status).not.toBe('failed');
+    expect(Object.keys(r.stats.sources)).toEqual(['github']);
+    expect(r.search.progress?.webSearches).toBe(0);
+  });
+});
+
 describe('orquestrador: falhas de fonte, limites e cancelamento', () => {
   it('SourceError com retryAfter: aviso, espera com teto, retoma e segue com as demais fontes', async () => {
     const hn = new FakeConnector('hackernews', makeItems('hn', 6), 3);

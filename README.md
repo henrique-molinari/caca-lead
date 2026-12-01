@@ -141,28 +141,73 @@ npm start
 
 Para desenvolver com recarga automática, rode em dois terminais `npm run dev` (servidor) e `npm run dev -w apps/web` (Vite, com proxy para o servidor).
 
+### Modo gratuito (Ollama)
+
+Roda **100% de graça e sem tokens pagos**: o modelo de IA é local, via [Ollama](https://ollama.com), e **nenhum conteúdo é enviado a provedor externo de IA**. Não precisa de `ANTHROPIC_API_KEY`.
+
+1. Instale o Ollama (Windows):
+   ```powershell
+   winget install Ollama.Ollama
+   ```
+2. Baixe o modelo (uma vez; o padrão é o `qwen2.5:7b-instruct`, que pede alguns GB de disco e de memória):
+   ```powershell
+   ollama pull qwen2.5:7b-instruct
+   ```
+3. Deixe o Ollama rodando (o aplicativo do Ollama abre sozinho; ou rode `ollama serve` em outro terminal). Ele escuta em `http://127.0.0.1:11434`.
+4. No `.env` (veja o passo manual abaixo), **sem** `ANTHROPIC_API_KEY`:
+   ```
+   LLM_PROVIDER=ollama
+   LLM_MODEL=qwen2.5:7b-instruct
+   APP_PASSWORD=...     # obrigatória, 15+ caracteres
+   SESSION_SECRET=...   # obrigatório, 32+ caracteres
+   ```
+   `LLM_MODEL` e `OLLAMA_HOST` são opcionais (padrões: `qwen2.5:7b-instruct` e `http://127.0.0.1:11434`).
+5. `npm run build`, `npm start` e abra `http://127.0.0.1:8787`. `npm run smoke -- <url>` também funciona neste modo.
+
+**Passo manual do dono: `.env.example`.** O agente não edita esse arquivo. Acrescente você mesmo estas linhas (todas opcionais; `ANTHROPIC_API_KEY` deixa de ser obrigatória quando `LLM_PROVIDER=ollama`):
+
+```
+# Provedor de IA: anthropic (padrão, pago) ou ollama (gratuito, modelo local)
+LLM_PROVIDER=
+# Só com ollama: endereço do Ollama. DEVE ser da própria máquina (127.0.0.1, localhost ou [::1]); outros são recusados
+OLLAMA_HOST=
+# Com ollama, o padrão é qwen2.5:7b-instruct; com anthropic, claude-sonnet-5-5
+LLM_MODEL=
+```
+
+**O que muda neste modo (limitações honestas):**
+- **Mais lento**: um modelo de 7B em CPU ou GPU doméstica leva de segundos a minutos por chamada. Por isso, com `LLM_PROVIDER=ollama` os padrões ficam mais folgados (`LIMIT_MAX_MINUTES=60`, `LIMIT_MAX_LLM_CALLS=400`, `SEARCH_CONCURRENCY=2`); todos continuam editáveis por variável.
+- **Menos leads**: modelos pequenos erram mais ao julgar. Quando o modelo devolve JSON inválido, o código pede correção até 2 vezes; para as consultas de busca, se continuar inválido, usa consultas determinísticas (modelos de frase em português e inglês montados só com palavras do próprio produto). Nenhuma verificação é afrouxada: autor e trecho continuam conferidos na fonte pelo código, e o que não passa é descartado. Se as fontes se esgotarem abaixo de 20, a busca termina "incompleta" com o número real e o motivo.
+- **Sem fonte web**: a busca na web é uma ferramenta do provedor pago; no modo Ollama a fonte `web` fica desativada (a interface mostra um aviso informativo, não um erro). Seguem GitHub, Hacker News e Stack Exchange.
+- **Somente loopback**: `OLLAMA_HOST` fora da própria máquina é recusado na inicialização, para que nenhum texto analisado chegue a terceiros. O Ollama é acessado por um cliente restrito a esse host e porta (não pelo cliente anti-SSRF geral, que continua recusando endereços privados).
+- Se o Ollama estiver parado ou o modelo não tiver sido baixado, a busca falha na hora com a instrução de correção em português (`ollama serve` ou `ollama pull <modelo>`).
+- Testado só com um servidor Ollama FALSO (sintético). **NÃO VERIFICADO com um Ollama e um modelo reais**: aceitação do esquema JSON em `format`, qualidade das respostas do `qwen2.5:7b-instruct` e tempos. Para verificar: siga os passos acima e rode `npm run smoke -- https://github.com/<dono>/<repositório>`.
+
+
 ## 4. Configuração
 
 O servidor lê o `.env` da pasta onde é iniciado, sem sobrescrever variáveis já definidas no ambiente. Valor vazio equivale a não definido. Se uma obrigatória faltar ou for inválida, o servidor **não inicia** e imprime só os nomes das variáveis. Fonte: `apps/server/src/config.ts`.
 
 | Variável | Obrigatória | Padrão | Descrição |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | sim | nenhum | Chave da API da Anthropic |
+| `LLM_PROVIDER` | não | `anthropic` | `anthropic` (pago) ou `ollama` ([modo gratuito](#modo-gratuito-ollama)) |
+| `ANTHROPIC_API_KEY` | sim, com `LLM_PROVIDER=anthropic` | nenhum | Chave da API da Anthropic (não usada no modo `ollama`) |
 | `APP_PASSWORD` | sim | nenhum | Senha de acesso à aplicação, **mínimo 15 caracteres** |
 | `SESSION_SECRET` | sim | nenhum | Segredo de 32 ou mais caracteres; assina também os hashes da lista de supressão |
 | `GITHUB_API_TOKEN` | não | ausente | Token do GitHub; sem ele a busca no GitHub usa limites menores e ignora discussões |
 | `STACKEXCHANGE_KEY` | não | ausente | Chave do Stack Exchange; aumenta a cota diária |
-| `LLM_MODEL` | não | `claude-sonnet-5-5` | Modelo usado nas chamadas à Anthropic |
+| `LLM_MODEL` | não | `claude-sonnet-5-5` (`qwen2.5:7b-instruct` com `ollama`) | Modelo usado nas chamadas de IA |
+| `OLLAMA_HOST` | não | `http://127.0.0.1:11434` | Endereço do Ollama; **só loopback** (`127.0.0.1`, `localhost`, `[::1]`), `http`, sem caminho; outro valor impede a inicialização |
 | `PORT` | não | `8787` | Porta em `127.0.0.1` (1 a 65535) |
 | `DATA_DIR` | não | `data` | Pasta do banco SQLite (`caca-lead.sqlite`) |
 | `RETENTION_DAYS` | não | `30` | Dias até apagar buscas e leads |
 | `LIMIT_MAX_LEADS` | não | `200` | Máximo de leads por busca |
 | `LIMIT_MAX_WEB_SEARCHES` | não | `60` | Máximo de buscas na web por busca |
-| `LIMIT_MAX_MINUTES` | não | `20` | Tempo máximo por busca, em minutos |
-| `LIMIT_MAX_LLM_CALLS` | não | `150` | Máximo de chamadas ao modelo por busca |
+| `LIMIT_MAX_MINUTES` | não | `20` (`60` com `ollama`) | Tempo máximo por busca, em minutos |
+| `LIMIT_MAX_LLM_CALLS` | não | `150` (`400` com `ollama`) | Máximo de chamadas ao modelo por busca |
 | `LIMIT_MAX_TOKENS` | não | `1500000` | Máximo de tokens por busca |
 | `MIN_LEADS_TARGET` | não | `20` | Meta mínima de leads verificados; abaixo disso a busca é "incompleta" |
-| `SEARCH_CONCURRENCY` | não | `4` | Consultas em paralelo |
+| `SEARCH_CONCURRENCY` | não | `4` (`2` com `ollama`) | Consultas em paralelo |
 
 ### Como obter as chaves
 
@@ -338,7 +383,7 @@ Quem opera a ferramenta é o controlador dos dados exportados. O tratamento est�
 
 | Sintoma | Causa | Correção |
 |---|---|---|
-| `Configuração inválida. Corrija as variáveis de ambiente: X (ausente)` | Variável obrigatória faltando no `.env` | Preencha `ANTHROPIC_API_KEY`, `APP_PASSWORD` e `SESSION_SECRET` ([seção 4](#4-configuração)); rode na pasta onde está o `.env` |
+| `Configuração inválida. Corrija as variáveis de ambiente: X (ausente)` | Variável obrigatória faltando no `.env` | Preencha `APP_PASSWORD`, `SESSION_SECRET` e, com `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` ([seção 4](#4-configuração)); rode na pasta onde está o `.env` |
 | `APP_PASSWORD (valor inválido)` ou `SESSION_SECRET (valor inválido)` | Senha com menos de 15 caracteres ou segredo com menos de 32 | Use senha de 15+ caracteres; gere o segredo com o comando `node -e` da seção 4 |
 | `Falha ao iniciar o servidor.` | Porta ocupada ou outro erro de inicialização | Defina outra `PORT` (`$env:PORT=8788` no PowerShell) ou feche o processo que usa a porta. Que a causa seja porta ocupada é a hipótese mais comum, não confirmada pela mensagem |
 | Login responde 429 (`too_many_attempts`) | 5 falhas seguidas; bloqueio progressivo de 1 a 15 min | Aguarde. Reiniciar o processo zera o contador (fica em memória) |
@@ -346,6 +391,9 @@ Quem opera a ferramenta é o controlador dos dados exportados. O tratamento est�
 | Aviso "A fonte X falhou (rate_limited / unavailable ...)" | Limite de taxa ou bloqueio da fonte | A busca segue com as outras fontes. Informe `GITHUB_API_TOKEN` e `STACKEXCHANGE_KEY` para limites maiores; tente mais tarde |
 | Sem leads da fonte web | Web search não habilitado na organização, ou domínio/página bloqueados por `robots.txt` | No Console da Anthropic, habilite a ferramenta de busca na web para a organização (baseado na documentação do provedor, NÃO VERIFICADO com a API real: a API responderia 400 e a fonte ficaria indisponível) |
 | Erro ou busca que falha logo no início com chave configurada | Chave inválida, revogada ou sem crédito | Confira a chave e o saldo no Console. A mensagem exata de erro de chave na interface: NÃO VERIFICADO (só foi testado com provedores simulados) |
+| `Não foi possível falar com o Ollama em http://127.0.0.1:11434...` | Ollama parado (modo gratuito) | Abra o aplicativo do Ollama ou rode `ollama serve`; inicie a busca de novo |
+| `O modelo "..." não está baixado no Ollama` | Modelo local não baixado | `ollama pull qwen2.5:7b-instruct` (ou o modelo de `LLM_MODEL`) |
+| `OLLAMA_HOST (valor inválido)` | Endereço fora do loopback, com `https`, usuário ou caminho | Use `http://127.0.0.1:11434` (padrão) |
 | `vitest` falha com "failed to find the current suite" no Git Bash | O diretório atual tem a letra do drive em minúscula (`c:\...`), e o vitest carrega o mesmo módulo duas vezes | Entre na pasta com `cd "C:/..."` (maiúscula) ou rode no PowerShell |
 | Erro sobre `node:sqlite` ou versão do Node | Node abaixo de 24 | Instale o Node 24 ou superior (`node --version`) |
 | Tela em branco ou 404 em `/` ao rodar `npm start` | `apps/web/dist` não existe | Rode `npm run build` antes |
@@ -356,6 +404,7 @@ Quem opera a ferramenta é o controlador dos dados exportados. O tratamento est�
 - **Páginas sem marcação de autoria perdem o lead**: a verificação descarta na dúvida, então posts em páginas sem autor estruturado não viram lead. Efeito colateral do risco MM-IA-08-1.
 - **Heurísticas**: autoria em páginas, texto oculto por CSS externo (folhas de estilo externas não são interpretadas; risco aceito em [docs/FONTES.md](docs/FONTES.md)), detecção de menores e de temas sensíveis (feita pelo modelo, não é infalível) e lista de supressão com correspondência exata.
 - **Fontes que exigem login** (LinkedIn, Instagram, Facebook, X, Reddit, TikTok) não são usadas; conteúdo atrás de login ou CAPTCHA nunca é acessado.
+- **Modo Ollama**: só testado com Ollama falso; qualidade e velocidade com modelo real NÃO VERIFICADAS (ver [Modo gratuito](#modo-gratuito-ollama)).
 - **Não verificados com API real**: nenhuma chamada real à Anthropic, GitHub, Hacker News ou Stack Exchange foi feita na auditoria. Em particular, as respostas em gzip da API do Stack Exchange, os qualificadores de busca de issues do GitHub e as cotas das APIs estão NÃO VERIFICADOS até um `npm run smoke` real.
 - Aplicação de usuário único e local; sem multiusuário, sem implantação hospedada.
 

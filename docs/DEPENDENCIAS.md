@@ -34,3 +34,5 @@ Cada dependência npm direta: motivo, versão fixada e conferência (registro of
 Conferência em 2026-11-29: `npm audit` sem vulnerabilidades (0 alta/crítica); instalação com `ignore-scripts=true`, `save-exact=true`, `min-release-age=7`. `node:sqlite` (embutido no Node 24) dispensa dependência de banco. Sem axios/node-fetch: HTTP externo só pelo cliente anti-SSRF (`apps/server/src/net/safe-fetch.ts`).
 
 Fase 3 (2026-11-29): versões exatas escolhidas pelo npm com `min-release-age=7` (todas publicadas há mais de 7 dias); `npm audit` com 0 vulnerabilidades. Sem biblioteca de UI/CSS: estilos próprios em `apps/web/src/styles.css`, sem fontes externas.
+
+Modo gratuito (Ollama, PR-009): nenhuma dependência nova. O cliente do Ollama usa só `node:http` (`apps/server/src/net/ollama-http.ts`) e os esquemas JSON vêm de `z.toJSONSchema` do `zod` já instalado.

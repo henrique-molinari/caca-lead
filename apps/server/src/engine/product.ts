@@ -6,7 +6,7 @@
  */
 import { callApi, jsonBody } from './connectors/common.js';
 import { githubWebsite } from './connectors/github.js';
-import type { LlmClient, ProductProfile } from './llm.js';
+import { LlmError, type LlmClient, type ProductProfile } from './llm.js';
 import { htmlToText, hostOf } from './text.js';
 import { SourceError, type HttpClient, type OwnerIdentity } from './types.js';
 
@@ -181,7 +181,9 @@ export async function understandProduct(rawUrl: string, deps: UnderstandDeps): P
   let profile: ProductProfile;
   try {
     profile = await deps.llm.buildProfile({ sourceKind: parsed.kind, sourceUrl: got.url, content: got.content });
-  } catch {
+  } catch (e) {
+    // Ollama local fora do ar / modelo não baixado: a mensagem (já em português, com o comando de correção) vai ao usuário
+    if (e instanceof LlmError && (e.code === 'ollama_indisponivel' || e.code === 'ollama_modelo_ausente')) throw new ProductError('perfil_indisponivel', e.message);
     throw new ProductError('perfil_indisponivel', 'Não foi possível montar o perfil do produto agora. Tente de novo em instantes.');
   }
   return { profile, owner: got.owner, source: { kind: parsed.kind, url: got.url } };

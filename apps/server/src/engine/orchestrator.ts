@@ -41,6 +41,8 @@ export interface EngineProviders {
   createConnectors(llm: LlmClient): SourceConnector[];
   githubToken?: string | undefined;
   stackExchangeKey?: string | undefined;
+  /** Avisos informativos do provedor (ex.: fonte web desativada no modo Ollama), emitidos uma vez por busca. */
+  notices?: readonly { code: string; message: string }[];
 }
 
 export interface OrchestratorOptions {
@@ -382,6 +384,7 @@ export class SearchOrchestrator {
       }
       profile = understood.profile;
       owner = understood.owner;
+      for (const n of o.providers.notices ?? []) warn(n.code, n.message);
 
       // 2. rodadas
       const maxRounds = o.maxRounds ?? 12;

@@ -86,6 +86,10 @@ Nunca enviado: e-mails, telefones e endereços extraídos (a extração de conta
 
 NÃO VERIFICADO (depende dos termos atuais do provedor): retenção dos dados enviados pela API, uso para treinamento, acordo de tratamento de dados (DPA), transferência internacional (LGPD art. 33) e eventual retenção zero. Passo manual: ler a política de privacidade comercial e os termos comerciais da Anthropic vigentes e a configuração da organização no Console; registrar data, versão e conclusão aqui. Se houver transferência internacional, o advogado deve indicar o mecanismo do art. 33.
 
+### Modo gratuito (Ollama): nada vai a provedor externo de IA
+
+Com `LLM_PROVIDER=ollama` as mesmas chamadas descritas acima (perfil do produto, consultas e trechos de posts para avaliação) são feitas ao **Ollama na própria máquina** (`apps/server/src/engine/llm-ollama.ts`, `apps/server/src/net/ollama-http.ts`). Nada é enviado à Anthropic nem a qualquer provedor externo de IA, e a chave `ANTHROPIC_API_KEY` não é usada. Garantias em código: `OLLAMA_HOST` só aceita loopback (`127.0.0.1`, `localhost`, `[::1]`; outro valor impede a inicialização); o cliente HTTP desse modo só conecta nesse host e porta, só chama `/api/chat`, não segue redirecionamento e confere que o endereço remoto do socket é loopback. A fonte `web` (busca do provedor pago) fica desativada. Os dados de GitHub, Hacker News e Stack Exchange continuam sendo lidos pelas APIs oficiais, como no modo normal. O que o modelo local faz com os dados (logs, cache) depende da instalação do Ollama do usuário, fora do controle desta aplicação: NÃO VERIFICADO.
+
 ## 8. Direitos do titular e como atender
 
 Direitos (LGPD art. 18): confirmação e acesso, correção, anonimização/bloqueio/eliminação, portabilidade, informação sobre compartilhamento, revogação e oposição ao tratamento por legítimo interesse.

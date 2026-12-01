@@ -43,7 +43,7 @@ export const ProposedQuerySchema = z
   .object({ text: Short(200), angle: z.enum(ANGLES), language: z.enum(['pt', 'en']) })
   .strict();
 export type ProposedQuery = z.infer<typeof ProposedQuerySchema>;
-const QueriesOutput = z.object({ queries: z.array(ProposedQuerySchema).min(1).max(60) }).strict();
+export const QueriesOutput = z.object({ queries: z.array(ProposedQuerySchema).min(1).max(60) }).strict();
 
 export const SignalAssessmentSchema = z
   .object({
@@ -55,7 +55,7 @@ export const SignalAssessmentSchema = z
   })
   .strict();
 export type SignalAssessment = z.infer<typeof SignalAssessmentSchema>;
-const AssessmentsOutput = z.object({ results: z.array(SignalAssessmentSchema).max(50) }).strict();
+export const AssessmentsOutput = z.object({ results: z.array(SignalAssessmentSchema).max(50) }).strict();
 
 const HttpsUrlString = z
   .string()
@@ -110,7 +110,17 @@ export function estimateInputTokens(p: Pick<MessageParams, 'system' | 'messages'
   return Math.ceil((p.system.length + JSON.stringify(p.messages).length + JSON.stringify(p.tools ?? []).length) / 3);
 }
 
-export type LlmErrorCode = 'saida_invalida' | 'limite_chamadas' | 'limite_tokens' | 'falha_chamada' | 'web_search_erro' | 'limite_buscas_web';
+export type LlmErrorCode =
+  | 'saida_invalida'
+  | 'limite_chamadas'
+  | 'limite_tokens'
+  | 'falha_chamada'
+  | 'web_search_erro'
+  | 'limite_buscas_web'
+  /** Ollama local fora do ar (a mensagem já traz o comando de correção, em português). */
+  | 'ollama_indisponivel'
+  /** Modelo local não baixado (a mensagem traz o `ollama pull`). */
+  | 'ollama_modelo_ausente';
 export class LlmError extends Error {
   readonly code: LlmErrorCode;
   constructor(code: LlmErrorCode, message?: string) {

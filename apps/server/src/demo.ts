@@ -16,7 +16,9 @@ async function main(): Promise<void> {
   const password = randomBytes(12).toString('base64url');
   const port = Number(process.env['PORT']) || 8787;
   const config: Config = {
+    llmProvider: 'anthropic',
     anthropicApiKey: 'demo-sem-chave',
+    ollamaHost: 'http://127.0.0.1:11434',
     appPassword: password,
     sessionSecret: randomBytes(32).toString('hex'),
     llmModel: 'demo',
