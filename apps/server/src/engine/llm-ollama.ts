@@ -47,8 +47,13 @@ const PROFILE_CHARS = 5_000;
 const ITEM_CHARS = 700;
 const CHUNK_CHARS = 4_200;
 const MAX_ITEMS_PER_CALL = 6;
-/** O alcance (audiência) não é conhecível pelo texto: valor neutro fixo, definido em código. */
-const NEUTRAL_REACH = 3;
+/** O alcance (audiência) não é conhecível pelo texto: valor baixo e fixo, definido em código (nunca infla a nota). */
+const NEUTRAL_REACH = 2;
+/** Evidência fixa e conservadora (NÃO depende do tamanho da frase): pedido explícito vale mais que relato de dor. */
+const EVIDENCE_REQUEST = 3;
+const EVIDENCE_PAIN = 2;
+/** Nota mínima do modelo para existir sinal. */
+const MIN_NOTE = 3;
 
 // ---------- transporte (injetável) ----------
 
@@ -425,7 +430,7 @@ export class OllamaLlmClient implements LlmClient {
   async #assess(profile: ProductProfile, items: readonly AssessItem[]): Promise<SignalAssessment[]> {
     const single = items.length === 1;
     const out = await this.#json(
-      'Para cada item numerado devolva UMA linha [n, nota, menor, sensivel]. n = número do item. nota (0 a 5) = quanto o AUTOR do item mostra, com as próprias palavras, que precisa do que o produto resolve: 0 = nada a ver com o produto; 1 = só fala do assunto, sem pedir nada; 2 = menciona uma dificuldade vaga; 3 = pede ajuda ou ferramenta no assunto do produto; 4 = pede solução e descreve uma dor concreta; 5 = pede exatamente o que o produto faz, com urgência. Notícia, anúncio de versão, tutorial e opinião geral valem 0 ou 1. menor = 1 se o autor parecer menor de idade, senão 0. sensivel = 1 se falar de saúde, religião, política, sexualidade ou dinheiro pessoal, senão 0.',
+      'Para cada item numerado devolva UMA linha [n, nota, menor, sensivel]. n = número do item. nota (0 a 5) = quanto o AUTOR do item mostra, com as próprias palavras, que precisa do que o produto resolve: 0 = nada a ver com o produto; 1 = só fala do assunto, sem pedir nada; 2 = menciona uma dificuldade vaga; 3 = pede ajuda ou ferramenta no assunto do produto; 4 = pede solução e descreve uma dor concreta; 5 = pede exatamente o que o produto faz, com urgência. Notícia, anúncio de versão, tutorial e opinião geral valem 0 ou 1. menor = 1 se o autor parecer ou puder ser menor de idade; na dúvida, marque 1; senão 0. sensivel = 1 se falar de saúde, religião, política, sexualidade ou dinheiro pessoal; na dúvida, marque 1; senão 0.',
       SIGNALS_EXAMPLE,
       (d) => [wrapUntrusted('perfil-do-produto', profileBrief(profile), d), ...items.map((it, k) => wrapUntrusted(`item${k + 1}`, it.text.slice(0, ITEM_CHARS), d))].join('\n'),
       Math.min(this.#out.signals, 30 + 16 * items.length),
@@ -440,13 +445,16 @@ export class OllamaLlmClient implements LlmClient {
       if (!item || seen.has(idx)) continue;
       seen.add(idx);
       // o trecho do sinal é escolhido em CÓDIGO (frase literal do texto do item); o modelo só classifica
-      // nota 0 ou 1 = o modelo não vê pedido: sem sinal. Senão, o trecho e o tipo do sinal são escolhidos em código.
-      const quote = nota < 2 ? '' : evidenceSentence(item.text, MIN_SIGNAL_QUOTE);
+      // Só há sinal com nota >= 3 do modelo E uma frase do texto com indício de pedido ou dor (escolhida em código).
+      // Nota 3 ("pede ajuda ou ferramenta") exige pedido explícito (demanda); nota 4 ou 5 aceita também relato de dor.
+      const candidate = nota >= MIN_NOTE ? evidenceSentence(item.text, MIN_SIGNAL_QUOTE, true) : '';
+      const kind = candidate ? signalKind(candidate) : 'momento';
+      const quote = nota === MIN_NOTE && kind !== 'demanda' ? '' : candidate;
       const grounded = quote.length >= MIN_SIGNAL_QUOTE && normalizeText(item.text).includes(normalizeText(quote));
       const parsed = SignalAssessmentSchema.safeParse({
         id: item.id,
-        rubric: { dor: nota, aderencia: nota, momento: nota, alcance: NEUTRAL_REACH, evidencia: grounded ? (quote.length >= 80 ? 5 : quote.length >= 40 ? 4 : 3) : 0 },
-        signals: grounded ? [{ kind: signalKind(quote), quote }] : [],
+        rubric: { dor: nota, aderencia: nota, momento: nota, alcance: NEUTRAL_REACH, evidencia: grounded ? (kind === 'demanda' ? EVIDENCE_REQUEST : EVIDENCE_PAIN) : 0 },
+        signals: grounded ? [{ kind, quote }] : [],
         flags: { minor_suspected: menor === 1, sensitive_topic: sensivel === 1 },
       });
       if (parsed.success) kept.push(parsed.data);

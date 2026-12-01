@@ -152,9 +152,8 @@ describe('sinais (formato compacto, trecho e notas em código)', () => {
     expect(a.signals[0]!.kind).toBe('demanda'); // tipo escolhido em código (há pedido na frase)
     expect(TEXT).toContain(a.signals[0]!.quote); // literal do texto
     expect(a.signals[0]!.quote).toContain('Preciso exportar');
-    expect(a.rubric).toMatchObject({ dor: 4, aderencia: 4, momento: 4, alcance: 3 }); // uma nota do modelo; alcance neutro em código
-    expect(a.rubric.evidencia).toBeGreaterThanOrEqual(3);
-    expect('org_domain' in a).toBe(false);
+    expect(a.rubric).toMatchObject({ dor: 4, aderencia: 4, momento: 4, alcance: 2, evidencia: 3 }); // uma nota do modelo; alcance baixo e evidência fixos em código
+        expect('org_domain' in a).toBe(false);
     expect(r[1]!.signals).toEqual([]);
     expect(r[1]!.rubric.evidencia).toBe(0);
     expect(fake!.requests).toHaveLength(1);
@@ -213,12 +212,12 @@ describe('sinais (formato compacto, trecho e notas em código)', () => {
   const NOCUE = 'Hoje o time trocou de sala e a reunião do projeto foi remarcada para a próxima semana na parte da tarde.';
 
   /** Passa o item pelo mesmo caminho do motor: avaliação do modelo local e depois evaluateLead (pontuação e regra de entrada). */
-  async function enters(nota: number, text: string, publishedAt: string | undefined = RECENT): Promise<{ entra: boolean; signals: number; score: number }> {
+  async function enters(nota: number, text: string, publishedAt: string | null = RECENT): Promise<{ entra: boolean; signals: number; score: number }> {
     const llm = await setup(() => rows(row(1, nota)));
     const [a] = await llm.extractSignals({ profile, items: [{ id: 'a', text }] });
     await fake!.close();
     fake = undefined;
-    const ev = evaluateLead({ rubric: a!.rubric, signals: a!.signals, originalText: text, publishedAt, now: NOW });
+    const ev = evaluateLead({ rubric: a!.rubric, signals: a!.signals, originalText: text, publishedAt: publishedAt ?? undefined, now: NOW });
     return { entra: ev.entra, signals: a!.signals.length, score: ev.score };
   }
 
@@ -247,7 +246,7 @@ describe('sinais (formato compacto, trecho e notas em código)', () => {
     expect(ask.score).toBeGreaterThanOrEqual(50);
     expect(ask.score).toBeLessThan(65); // não infla: nota 3 fica perto do mínimo
     expect((await enters(3, PAIN)).entra).toBe(false); // relato de dor sem pedido: sinal fraco
-    expect((await enters(3, ASK, undefined)).entra).toBe(false); // data indisponível derruba o momento
+    expect((await enters(3, ASK, null)).entra).toBe(false); // data indisponível derruba o momento
   });
 
   it('limiares: nota 4 e 5 com indício entram, e a nota 5 pontua mais que a 3', async () => {

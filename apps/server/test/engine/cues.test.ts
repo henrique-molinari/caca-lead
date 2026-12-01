@@ -23,4 +23,12 @@ describe('indícios de pedido ou dor (filtro barato antes do modelo)', () => {
       '',
     ]) expect(hasNeedCue(t), t).toBe(false);
   });
+
+  it('evidenceSentence com requireCue: sem frase com indício, não há trecho (não cai na primeira frase)', async () => {
+    const { evidenceSentence } = await import('../../src/engine/cues.js');
+    const t = 'Hoje o time trocou de sala e a reunião foi remarcada para a próxima semana.';
+    expect(evidenceSentence(t, 10)).not.toBe(''); // modo antigo: primeira frase qualquer
+    expect(evidenceSentence(t, 10, true)).toBe('');
+    expect(evidenceSentence('Bom dia pessoal. Preciso de uma ferramenta para isso.', 10, true)).toBe('Preciso de uma ferramenta para isso.');
+  });
 });

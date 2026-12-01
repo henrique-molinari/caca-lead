@@ -23,10 +23,12 @@ const CUES: readonly RegExp[] = [
  * com indício de pedido ou dor (ou, na falta, a primeira frase com 10+ caracteres), até 300 caracteres.
  * O modelo só classifica; nunca escreve o trecho (modelo pequeno parafraseia e perde o sinal).
  */
-export function evidenceSentence(text: string, min = 10): string {
+export function evidenceSentence(text: string, min = 10, requireCue = false): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   const sentences = clean.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter((x) => x.length >= min) ?? [];
-  const pick = sentences.find((x) => hasNeedCue(x)) ?? sentences[0] ?? '';
+  const withCue = sentences.find((x) => hasNeedCue(x));
+  // requireCue: sem frase com indício de pedido ou dor, NÃO há trecho (não cai na primeira frase qualquer)
+  const pick = requireCue ? (withCue ?? '') : (withCue ?? sentences[0] ?? '');
   return pick.slice(0, 300).trim();
 }
 
