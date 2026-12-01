@@ -299,25 +299,31 @@ export class OllamaLlmClient implements LlmClient {
     if (input.items.length === 0) return [];
     const results: SignalAssessment[] = [];
     const invalid = (e: unknown): boolean => e instanceof LlmError && e.code === 'saida_invalida';
-    for (const chunk of chunkItems(input.items)) {
+    const one = async (item: AssessItem): Promise<void> => {
       try {
-        results.push(...(await this.#assess(input.profile, chunk)));
+        results.push(...(await this.#assess(input.profile, [item])));
+      } catch (e) {
+        if (!invalid(e)) throw e; // item sem avaliação: o código o descarta (sem_sinal)
+      }
+    };
+    for (const chunk of chunkItems(input.items)) {
+      let got: SignalAssessment[] = [];
+      try {
+        got = await this.#assess(input.profile, chunk);
       } catch (e) {
         if (!invalid(e)) throw e; // limites, cancelamento e falhas de transporte interrompem
-        if (chunk.length === 1) continue; // item sem avaliação: o código o descarta (sem_sinal)
-        // lote inválido: tenta item a item (o que falhar fica sem avaliação)
-        for (const item of chunk) {
-          try {
-            results.push(...(await this.#assess(input.profile, [item])));
-          } catch (e2) {
-            if (!invalid(e2)) throw e2;
-          }
-        }
+      }
+      results.push(...got);
+      // o que o modelo não devolveu (ou devolveu inválido) é refeito item a item, uma vez
+      if (chunk.length > 1) {
+        const have = new Set(got.map((r) => r.id));
+        for (const item of chunk) if (!have.has(item.id)) await one(item);
       }
     }
     return results;
   }
 
+  /** Uma chamada para um lote. Resultados de ids que não foram pedidos são ignorados; repetidos, só o primeiro vale. */
   async #assess(profile: ProductProfile, items: readonly AssessItem[]): Promise<SignalAssessment[]> {
     const ids = new Set(items.map((i) => i.id));
     const single = items.length === 1 ? (items[0] as AssessItem) : null;
@@ -327,21 +333,18 @@ export class OllamaLlmClient implements LlmClient {
       (d) => [wrapUntrusted('perfil-do-produto', JSON.stringify(profile), d), ...items.map((i) => wrapUntrusted(`item:${i.id}`, i.text.slice(0, ITEM_CHARS), d))].join('\n'),
       this.#out.signals,
       AssessmentsOutput,
-      (v) => {
-        const seen = new Set<string>();
-        for (const r of v.results) {
-          const id = single ? single.id : r.id;
-          if (!ids.has(id) || seen.has(id)) return 'id desconhecido ou repetido';
-          seen.add(id);
-        }
-        return null;
-      },
+      (v) => (v.results.some((r) => (single ? true : ids.has(r.id))) ? null : 'nenhum id do pedido na resposta'),
     );
-    // org_domain nunca vem do modelo (nenhuma etapa confirma domínio por ele)
-    return out.results.map(({ org_domain: _drop, ...r }) => {
-      void _drop;
-      return single ? { ...r, id: single.id } : r;
-    });
+    const seen = new Set<string>();
+    const kept: SignalAssessment[] = [];
+    for (const { org_domain: _drop, ...r } of out.results) {
+      void _drop; // org_domain nunca vem do modelo (nenhuma etapa confirma domínio por ele)
+      const id = single ? single.id : r.id;
+      if (!ids.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      kept.push({ ...r, id });
+    }
+    return kept;
   }
 
   searchWeb(): Promise<WebCandidate[]> {

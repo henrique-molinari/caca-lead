@@ -126,13 +126,21 @@ describe('validação e retentativa', () => {
     expect(q.every((x) => x.angle === 'demanda')).toBe(true);
   });
 
-  it('sinais: id desconhecido ou repetido é recusado; lote inválido é refeito item a item', async () => {
+  it('sinais: ids não pedidos são ignorados e o item que faltou é refeito sozinho', async () => {
     const llm = await setup((b) => {
       const multi = (userText(b).match(/origem="item/g) ?? []).length > 1;
       return multi ? ok({ results: [assessment('0'), assessment('zzz')] }) : ok({ results: [assessment(/origem="item(\d)"/.exec(userText(b))![1]!)] });
     });
     const r = await llm.extractSignals({ profile, items: [{ id: '0', text: 'texto zero' }, { id: '1', text: 'texto um' }] });
     expect(r.map((x) => x.id).sort()).toEqual(['0', '1']);
+    expect(fake!.requests).toHaveLength(2); // lote (só o id 0 valeu) + item 1 sozinho
+  });
+
+  it('sinais: lote só com ids inventados é recusado (3 tentativas) e cada item é refeito sozinho', async () => {
+    const llm = await setup(() => ok({ results: [assessment('zzz'), assessment('yyy')] }));
+    const r = await llm.extractSignals({ profile, items: [{ id: '0', text: 'a' }, { id: '1', text: 'b' }] });
+    expect(r.map((x) => x.id)).toEqual(['0', '1']); // item sozinho: vale o primeiro resultado, com o id conhecido
+    expect(fake!.requests).toHaveLength(3 + 1 + 1);
   });
 
   it('sinais: item que o modelo nunca avalia direito fica sem avaliação (o código descarta)', async () => {
