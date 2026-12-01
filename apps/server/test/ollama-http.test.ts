@@ -73,6 +73,28 @@ describe('createOllamaHttp', () => {
     }
   });
 
+  it('3xx com corpo infinito: encerra a conexão em vez de continuar lendo', async () => {
+    let serverSocketClosed: () => void = () => undefined;
+    const closed = new Promise<void>((r) => (serverSocketClosed = r));
+    const endless = createServer((req, res) => {
+      res.writeHead(302, { location: 'http://127.0.0.1:1/' });
+      const iv = setInterval(() => res.write('x'.repeat(1024)), 5);
+      req.socket.on('close', () => {
+        clearInterval(iv);
+        serverSocketClosed();
+      });
+    });
+    await new Promise<void>((r) => endless.listen(0, '127.0.0.1', r));
+    try {
+      const http = createOllamaHttp({ host: `http://127.0.0.1:${(endless.address() as AddressInfo).port}` });
+      expect(await code(http.post('/api/chat', {}))).toBe('redirecionamento');
+      await Promise.race([closed, new Promise((_, rej) => setTimeout(() => rej(new Error('socket não foi fechado')), 2000))]);
+    } finally {
+      endless.closeAllConnections();
+      await new Promise((r) => endless.close(r));
+    }
+  });
+
   it('estoura o tempo total', async () => {
     fake = await startFakeOllama(() => ({ content: 'x', delayMs: 300 }));
     const http = createOllamaHttp({ host: fake.url, timeoutMs: 50 });

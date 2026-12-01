@@ -127,8 +127,10 @@ export function createOllamaHttp(opts: OllamaHttpOptions): OllamaHttp {
           (res) => {
             const status = res.statusCode ?? 0;
             if (status >= 300 && status < 400) {
-              res.resume();
-              return finish(() => reject(new OllamaHttpError('redirecionamento')));
+              finish(() => reject(new OllamaHttpError('redirecionamento')));
+              res.destroy();
+              req.destroy();
+              return;
             }
             const chunks: Buffer[] = [];
             let size = 0;
