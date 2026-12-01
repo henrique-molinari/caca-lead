@@ -7,6 +7,9 @@
  */
 import { normalizeWord } from './keywords.js';
 
+const REQUEST = /\b(preciso|precisamos|procuro|procurando|procuramos|quero|queremos|gostaria|alguem (conhece|sabe|usa|indica|recomenda)|indicacao|recomend\w*|sugest\w*|alternativa\w*|looking for|look for|need|needs|wanted?|is there|are there|anyone|anybody|any (tool|way|idea|suggestion|recommendation|alternative)|recommend\w*|suggest\w*|alternative\w*|how (do|can|should|to)|como (faco|fazer|posso|podemos))\b|\?/;
+const PAIN = /\b(nao consigo|nao conseguimos|nao funciona|dificil|dificuldade|problema|cansad\w+|cansei|manual\w*|na mao|gambiarra|trabalhoso|demorad\w+|perco|perdendo|can'?t|cannot|unable|struggl\w+|stuck|annoying|tedious|painful|pain|tired of|sick of|frustrat\w+|workaround|by hand|trouble|issue with|problem with)\b/;
+
 const CUES: readonly RegExp[] = [
   /\?/,
   // PT: pedido, busca, dor
@@ -25,6 +28,14 @@ export function evidenceSentence(text: string, min = 10): string {
   const sentences = clean.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter((x) => x.length >= min) ?? [];
   const pick = sentences.find((x) => hasNeedCue(x)) ?? sentences[0] ?? '';
   return pick.slice(0, 300).trim();
+}
+
+/** Tipo do sinal por código: pedido de solução = demanda; relato de dificuldade = dor; o resto = momento. */
+export function signalKind(sentence: string): 'dor' | 'demanda' | 'momento' {
+  const t = normalizeWord(sentence).replace(/\s+/g, ' ');
+  if (REQUEST.test(t)) return 'demanda';
+  if (PAIN.test(t)) return 'dor';
+  return 'momento';
 }
 
 export function hasNeedCue(text: string): boolean {

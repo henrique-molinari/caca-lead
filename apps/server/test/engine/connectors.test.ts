@@ -252,11 +252,11 @@ describe('Stack Exchange', () => {
     const c = createStackExchangeConnector({ now: () => now });
     await c.search({ text: 'x', since }, ctx());
     const calls = hits.length;
-    const err = await c.search({ text: 'x', since }, ctx()).catch((e: unknown) => e);
+    const err = await c.search({ text: 'yy', since }, ctx()).catch((e: unknown) => e);
     expect(err).toMatchObject({ kind: 'rate_limited', retryAfterMs: 10_000, source: 'stackexchange' });
     expect(hits).toHaveLength(calls); // nenhuma chamada nova
     now += 10_001;
-    await c.search({ text: 'x', since }, ctx());
+    await c.search({ text: 'zz', since }, ctx());
     expect(hits.length).toBeGreaterThan(calls);
   });
 

@@ -5,7 +5,7 @@
  * throttle (error_id 502). Usa STACKEXCHANGE_KEY quando houver (aumenta a cota diária).
  */
 import { decodeEntities } from '../text.js';
-import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, searchProgressive } from './common.js';
+import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, memoFor, searchProgressive } from './common.js';
 import { SourceError, type ConnectorContext, type OriginalItem, type RawCandidate, type SearchQuery, type SourceConnector } from '../types.js';
 
 const SOURCE = 'stackexchange';
@@ -30,6 +30,7 @@ export function createStackExchangeConnector(opts: { sites?: readonly string[]; 
   const sites = opts.sites ?? DEFAULT_SITES;
   const clock = opts.now ?? Date.now;
   let notBefore = 0;
+  const done = new Map<string, Set<string>>();
 
   const keyParam = (ctx: ConnectorContext): Record<string, string> => (ctx.stackExchangeKey ? { key: ctx.stackExchangeKey } : {});
 
@@ -96,7 +97,7 @@ export function createStackExchangeConnector(opts: { sites?: readonly string[]; 
           }
         }
         return out;
-      });
+      }, memoFor(done, query.since));
     },
 
     async fetchOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {

@@ -4,7 +4,7 @@
  * já restringe kind 'api' a hosts oficiais e remove Authorization em redirecionamento entre origens).
  * NUNCA usamos o campo `email` do perfil ou de commits: ele nem é lido aqui.
  */
-import { asArray, asString, callApi, excerpt, isoOrUndefined, jsonBody, searchProgressive } from './common.js';
+import { asArray, asString, callApi, excerpt, isoOrUndefined, jsonBody, memoFor, searchProgressive } from './common.js';
 import { SourceError, type AuthorProfile, type ConnectorContext, type OriginalItem, type RawCandidate, type SearchQuery, type SourceConnector } from '../types.js';
 
 const SOURCE = 'github';
@@ -54,6 +54,7 @@ export function parseGithubPostUrl(url: string): ParsedGithubUrl | null {
 }
 
 export function createGithubConnector(): SourceConnector {
+  const done = new Map<string, Set<string>>();
   return {
     id: 'github',
 
@@ -89,7 +90,7 @@ export function createGithubConnector(): SourceConnector {
           });
         }
         return found;
-      });
+      }, memoFor(done, query.since));
       const terms = usedTerms;
       if (ctx.githubToken) {
         try {

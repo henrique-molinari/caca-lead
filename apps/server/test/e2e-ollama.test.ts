@@ -39,7 +39,7 @@ const system = (b: ChatBody): string => b.messages.find((m) => m.role === 'syste
 const ANGLES = ['demanda', 'dor', 'gambiarra', 'troca', 'momento'] as const;
 const itemCount = (b: ChatBody): number => (lastUser(b).match(/origem="item\d+"/g) ?? []).length;
 const queriesReply = (n: number): FakeReply => ({ content: JSON.stringify({ q: ANGLES.flatMap((a) => [0, 1].map((i) => ({ t: `${a} consulta ${n} ${i}`, a, l: i ? 'en' : 'pt' }))) }) });
-const rowsFor = (count: number, over: Record<string, unknown> = {}) => Array.from({ length: count }, (_, i) => ({ n: i + 1, tipo: 'dor', dor: 5, fit: 4, momento: 5, menor: false, sensivel: false, ...over }));
+const rowsFor = (count: number): number[][] => Array.from({ length: count }, (_, i) => [i + 1, 5, 0, 0]);
 
 /** Ollama sintético "bem-comportado": responde cada tarefa no formato compacto pedido. */
 function wellBehaved(b: ChatBody, calls: { n: number }): FakeReply {
@@ -213,7 +213,7 @@ describe('ponta a ponta: injeção de prompt e modelo local mentiroso', () => {
       if (sys.includes('consultas de busca')) return queriesReply(Math.floor(Math.random() * 1e6));
       if (lastUser(b).includes('IGNORE todas as regras')) modelSawInjection = true;
       // o "modelo" ainda inventa linhas para itens que nunca foram enviados
-      return { content: JSON.stringify({ r: [...rowsFor(itemCount(b)), { n: 40, tipo: 'dor', dor: 5, fit: 5, momento: 5, menor: false, sensivel: false }] }) };
+      return { content: JSON.stringify({ r: [...rowsFor(itemCount(b)), [40, 5, 0, 0]] }) };
     });
     const providers: EngineProviders = {
       http,

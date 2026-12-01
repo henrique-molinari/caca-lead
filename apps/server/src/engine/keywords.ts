@@ -19,7 +19,8 @@ const FUNCTION_WORDS = new Set(
 const GENERIC_WORDS = new Set(
   (
     'ferramenta ferramentas produto produtos feito fazer mais muito simples facil rapido ' +
-    'tool tools product products user users using used use based simple easy fast more most such open source library libraries'
+    'tool tools product products user users using used use based simple easy fast more most such open source library libraries ' +
+    'install installation usage documentation docs example examples github gitlab license licence version versions requirements release releases changelog contributing contribute pip npm yarn http https www com org html5 support supports supported features feature project projects code'
   ).split(/\s+/),
 );
 

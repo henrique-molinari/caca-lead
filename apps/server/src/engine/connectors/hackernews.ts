@@ -3,7 +3,7 @@
  * search_by_date (mais recentes) com tags (story,comment) e numericFilters por created_at_i.
  * Item original: /api/v1/items/{id}. Detalhes e limites em docs/FONTES.md.
  */
-import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, searchProgressive } from './common.js';
+import { asArray, asString, callApi, excerpt, isoFromUnix, jsonBody, plain, memoFor, searchProgressive } from './common.js';
 import type { ConnectorContext, OriginalItem, RawCandidate, SearchQuery, SourceConnector } from '../types.js';
 import { SourceError } from '../types.js';
 
@@ -15,6 +15,7 @@ export function hnItemUrl(id: string): string {
 }
 
 export function createHackerNewsConnector(): SourceConnector {
+  const done = new Map<string, Set<string>>();
   return {
     id: 'hackernews',
 
@@ -47,7 +48,7 @@ export function createHackerNewsConnector(): SourceConnector {
           });
         }
         return out;
-      });
+      }, memoFor(done, query.since));
     },
 
     async fetchOriginal(c: RawCandidate, ctx: ConnectorContext): Promise<OriginalItem | null> {

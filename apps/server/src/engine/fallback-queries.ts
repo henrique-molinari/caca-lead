@@ -20,8 +20,22 @@ const MODS: Record<Angle, { pt: string[]; en: string[] }> = {
 
 const PHRASE_WORDS = 2;
 
+/** Frases a partir das palavras do ASSUNTO do produto (mais frequentes no texto dele): pares, depois palavras soltas. */
+function topicPhrases(topic: readonly string[], focus: QueryFocus): string[] {
+  const t = topic.slice(0, 10);
+  const pairs = (from: number, to: number): string[] => {
+    const out: string[] = [];
+    for (let j = from + 1; j < to; j++) for (let i = from; i < j; i++) out.push(`${t[i]} ${t[j]}`);
+    return out;
+  };
+  if (focus === 'sinonimos') return [...pairs(3, Math.min(t.length, 8)), ...pairs(0, 3)];
+  if (focus === 'adjacente') return [...t.slice(0, 6), ...pairs(0, 3)];
+  return [...pairs(0, Math.min(t.length, 4)), ...t.slice(0, 2)];
+}
+
 /** Frases-base (2 palavras-chave tiradas do próprio perfil) conforme a rodada. */
-export function basePhrases(profile: ProductProfile, focus: QueryFocus): string[] {
+export function basePhrases(profile: ProductProfile, focus: QueryFocus, topic: readonly string[] = []): string[] {
+  if (topic.length >= 2) return topicPhrases(topic, focus);
   const principal = [...profile.icpPrincipal.dores, ...profile.sinaisPositivos.values];
   let phrases: string[];
   if (focus === 'adjacente') phrases = (profile.icpAdjacente?.dores ?? profile.icpPrincipal.dores).map((p) => keywordsOf(p, PHRASE_WORDS).join(' '));
@@ -43,10 +57,12 @@ export function fallbackQueries(input: {
   angles?: readonly Angle[];
   focus?: QueryFocus;
   avoid?: readonly string[];
+  /** Palavras do assunto do produto (tiradas do texto dele); com elas, as consultas usam pares delas. */
+  topic?: readonly string[];
 }): ProposedQuery[] {
   const angles = input.angles ?? ANGLES;
   const used = new Set((input.avoid ?? []).map((q) => q.trim().toLowerCase()));
-  let phrases = basePhrases(input.profile, input.focus ?? 'principal');
+  let phrases = basePhrases(input.profile, input.focus ?? 'principal', input.topic ?? []);
   if (phrases.length === 0) phrases = topKeywords([input.profile.summary.value], 4); // último recurso: palavras do resumo
   const out: ProposedQuery[] = [];
   const max = Math.max(0, Math.floor(input.count));

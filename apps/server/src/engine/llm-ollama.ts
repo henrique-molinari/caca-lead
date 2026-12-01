@@ -13,8 +13,9 @@
  * Autor e trecho continuam sendo conferidos na fonte pelo código (verify.ts), como sempre.
  */
 import { z } from 'zod';
-import { evidenceSentence } from './cues.js';
+import { evidenceSentence, signalKind } from './cues.js';
 import { fallbackQueries } from './fallback-queries.js';
+import { keywordsOf, normalizeWord, topKeywords } from './keywords.js';
 import {
   LlmError,
   ProductProfileSchema,
@@ -166,26 +167,10 @@ const QueriesCompact = z
   .strict();
 const QUERIES_EXAMPLE = '{"q":[{"t":"invoice export","a":"demanda","l":"en"},{"t":"fatura planilha manual","a":"dor","l":"pt"}]}';
 
-const AssessCompact = z
-  .object({
-    r: z
-      .array(
-        z
-          .object({
-            n: z.number().int().min(1).max(50),
-            tipo: z.enum(['dor', 'demanda', 'momento', 'nenhum']),
-            dor: Grade,
-            fit: Grade,
-            momento: Grade,
-            menor: z.boolean(),
-            sensivel: z.boolean(),
-          })
-          .strict(),
-      )
-      .max(50),
-  })
-  .strict();
-const SIGNALS_EXAMPLE = '{"r":[{"n":1,"tipo":"dor","dor":4,"fit":3,"momento":5,"menor":false,"sensivel":false}]}';
+/** Uma linha por item: [n, nota, menor(0|1), sensivel(0|1)]. Um único julgamento por item e poucos tokens de saída. */
+const Flag = z.number().int().min(0).max(1);
+const AssessCompact = z.object({ r: z.array(z.tuple([z.number().int().min(1).max(50), Grade, Flag, Flag])).max(50) }).strict();
+const SIGNALS_EXAMPLE = '{"r":[[1,4,0,0],[2,0,0,0]]}';
 
 /** Resumo curto do perfil para os prompts (o perfil completo não cabe na janela pequena). */
 function profileBrief(p: ProductProfile): string {
@@ -194,6 +179,15 @@ function profileBrief(p: ProductProfile): string {
 
 // ---------- cliente ----------
 
+/** O Ollama recusa `items: false` (que o Zod gera para tuplas); remove só isso. */
+function withoutFalseItems(o: unknown): unknown {
+  if (Array.isArray(o)) return o.map(withoutFalseItems);
+  if (o !== null && typeof o === 'object') {
+    return Object.fromEntries(Object.entries(o).filter(([k, v]) => !(k === 'items' && v === false)).map(([k, v]) => [k, withoutFalseItems(v)]));
+  }
+  return o;
+}
+
 const schemaCache = new Map<z.ZodType, unknown>();
 function jsonSchemaOf(schema: z.ZodType): unknown {
   let s = schemaCache.get(schema);
@@ -201,7 +195,7 @@ function jsonSchemaOf(schema: z.ZodType): unknown {
     try {
       const { $schema: _ignored, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
       void _ignored;
-      s = rest;
+      s = withoutFalseItems(rest);
     } catch {
       s = 'json';
     }
@@ -229,6 +223,10 @@ export class OllamaLlmClient implements LlmClient {
   readonly #usage: LlmUsage = { calls: 0, inputTokens: 0, outputTokens: 0, webSearches: 0 };
   /** Quantas vezes as consultas vieram da reserva determinística (sem modelo). */
   fallbackQueryRuns = 0;
+  /** Palavras do assunto do produto, tiradas do texto dele em código (guiam e filtram as consultas). */
+  #topic: string[] = [];
+  /** Radicais do nome do produto/dono (da URL): consulta com o nome do produto acha quem já o usa, não lead. */
+  #own = new Set<string>();
 
   constructor(o: OllamaLlmOptions) {
     this.#api = o.api;
@@ -300,6 +298,11 @@ export class OllamaLlmClient implements LlmClient {
   }
 
   buildProfile(input: { sourceKind: 'github' | 'site'; sourceUrl: string; content: string }): Promise<ProductProfile> {
+    // palavras do assunto, sem o nome do próprio produto (quem escreve o nome já usa o produto: não é lead)
+    this.#own = new Set(keywordsOf(decodeURIComponent(input.sourceUrl).replace(/^https?:\/\/(www\.)?/, '').replace(/[./_-]+/g, ' '), 12).map((w) => normalizeWord(w).slice(0, 5)));
+    this.#topic = topKeywords([input.content.slice(0, PROFILE_CHARS * 2)], 14)
+      .filter((w) => !this.#own.has(normalizeWord(w).slice(0, 5)))
+      .slice(0, 10);
     return this.#json(
       'Leia o conteúdo do produto e descreva o produto e o público que o usaria (descreva o produto em português, em poucas palavras).',
       PROFILE_EXAMPLE,
@@ -336,6 +339,7 @@ export class OllamaLlmClient implements LlmClient {
         QueriesCompact,
       );
       for (const q of out.q) {
+        if (!this.#touchesTopic(q.t)) continue; // consulta sem nenhuma palavra do assunto do produto só traz ruído
         const parsed = ProposedQuerySchema.safeParse({ text: q.t, angle: q.a, language: q.l });
         if (!parsed.success) continue;
         byAngle.set(q.a, [...(byAngle.get(q.a) ?? []), parsed.data]);
@@ -345,6 +349,14 @@ export class OllamaLlmClient implements LlmClient {
     }
     if (byAngle.size === 0) this.fallbackQueryRuns += 1; // modelo sem saída útil: só a reserva em código
     return byAngle;
+  }
+
+  #touchesTopic(text: string): boolean {
+    const words = keywordsOf(text, 8).map((w) => normalizeWord(w).slice(0, 5));
+    if (words.some((w) => this.#own.has(w))) return false;
+    if (this.#topic.length < 2) return true;
+    const stems = new Set(this.#topic.map((w) => normalizeWord(w).slice(0, 5)));
+    return words.some((w) => stems.has(w));
   }
 
   async proposeQueries(input: { profile: ProductProfile; count: number; angles?: readonly Angle[]; focus?: QueryFocus; avoid?: readonly string[] }): Promise<ProposedQuery[]> {
@@ -372,7 +384,7 @@ export class OllamaLlmClient implements LlmClient {
     }
     if (out.length < count) {
       // completa em código (sem chamar o modelo): palavras do próprio perfil
-      out.push(...fallbackQueries({ profile: input.profile, count: count - out.length, angles, focus, avoid: [...used] }));
+      out.push(...fallbackQueries({ profile: input.profile, count: count - out.length, angles, focus, avoid: [...used], topic: this.#topic }));
     }
     return out;
   }
@@ -413,28 +425,29 @@ export class OllamaLlmClient implements LlmClient {
   async #assess(profile: ProductProfile, items: readonly AssessItem[]): Promise<SignalAssessment[]> {
     const single = items.length === 1;
     const out = await this.#json(
-      'Para cada item numerado dê: tipo (dor, demanda, momento ou nenhum), dor, fit e momento (inteiros de 0 a 5), menor=true se o autor parecer menor de idade, sensivel=true se falar de saúde, religião, política, sexualidade ou dinheiro pessoal. Use o número n do item.',
+      'Para cada item numerado devolva UMA linha [n, nota, menor, sensivel]. n = número do item. nota (0 a 5) = quanto o AUTOR do item mostra, com as próprias palavras, que precisa do que o produto resolve: 0 = nada a ver com o produto; 1 = só fala do assunto, sem pedir nada; 2 = menciona uma dificuldade vaga; 3 = pede ajuda ou ferramenta no assunto do produto; 4 = pede solução e descreve uma dor concreta; 5 = pede exatamente o que o produto faz, com urgência. Notícia, anúncio de versão, tutorial e opinião geral valem 0 ou 1. menor = 1 se o autor parecer menor de idade, senão 0. sensivel = 1 se falar de saúde, religião, política, sexualidade ou dinheiro pessoal, senão 0.',
       SIGNALS_EXAMPLE,
       (d) => [wrapUntrusted('perfil-do-produto', profileBrief(profile), d), ...items.map((it, k) => wrapUntrusted(`item${k + 1}`, it.text.slice(0, ITEM_CHARS), d))].join('\n'),
-      Math.min(this.#out.signals, 50 + 45 * items.length),
+      Math.min(this.#out.signals, 30 + 16 * items.length),
       AssessCompact,
-      (v) => (v.r.some((row) => single || (row.n >= 1 && row.n <= items.length)) ? null : 'nenhum número de item do pedido na resposta'),
+      (v) => (v.r.some((row) => single || (row[0] >= 1 && row[0] <= items.length)) ? null : 'nenhum número de item do pedido na resposta'),
     );
     const seen = new Set<number>();
     const kept: SignalAssessment[] = [];
-    for (const row of out.r) {
-      const idx = single ? 0 : row.n - 1;
+    for (const [n, nota, menor, sensivel] of out.r) {
+      const idx = single ? 0 : n - 1;
       const item = items[idx];
       if (!item || seen.has(idx)) continue;
       seen.add(idx);
       // o trecho do sinal é escolhido em CÓDIGO (frase literal do texto do item); o modelo só classifica
-      const quote = row.tipo === 'nenhum' ? '' : evidenceSentence(item.text, MIN_SIGNAL_QUOTE);
+      // nota 0 ou 1 = o modelo não vê pedido: sem sinal. Senão, o trecho e o tipo do sinal são escolhidos em código.
+      const quote = nota < 2 ? '' : evidenceSentence(item.text, MIN_SIGNAL_QUOTE);
       const grounded = quote.length >= MIN_SIGNAL_QUOTE && normalizeText(item.text).includes(normalizeText(quote));
       const parsed = SignalAssessmentSchema.safeParse({
         id: item.id,
-        rubric: { dor: row.dor, aderencia: row.fit, momento: row.momento, alcance: NEUTRAL_REACH, evidencia: grounded ? (quote.length >= 80 ? 5 : quote.length >= 40 ? 4 : 3) : 0 },
-        signals: grounded && row.tipo !== 'nenhum' ? [{ kind: row.tipo, quote }] : [],
-        flags: { minor_suspected: row.menor, sensitive_topic: row.sensivel },
+        rubric: { dor: nota, aderencia: nota, momento: nota, alcance: NEUTRAL_REACH, evidencia: grounded ? (quote.length >= 80 ? 5 : quote.length >= 40 ? 4 : 3) : 0 },
+        signals: grounded ? [{ kind: signalKind(quote), quote }] : [],
+        flags: { minor_suspected: menor === 1, sensitive_topic: sensivel === 1 },
       });
       if (parsed.success) kept.push(parsed.data);
     }

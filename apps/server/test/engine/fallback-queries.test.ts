@@ -51,4 +51,15 @@ describe('consultas de reserva determinísticas', () => {
     expect(q).toHaveLength(2);
     expect(fallbackQueries({ profile, count: 0 })).toEqual([]);
   });
+
+  it('com palavras do assunto, usa pares delas e muda a cada rodada', () => {
+    const topic = ['html', 'pdf', 'css', 'invoices', 'fonts', 'headers', 'footers'];
+    const a = basePhrases(profile, 'principal', topic);
+    expect(a.slice(0, 3)).toEqual(['html pdf', 'html css', 'pdf css']);
+    expect(basePhrases(profile, 'adjacente', topic)[0]).toBe('html');
+    expect(basePhrases(profile, 'sinonimos', topic)[0]).toBe('invoices fonts');
+    const q = fallbackQueries({ profile, count: 6, topic });
+    expect(q.every((x) => x.text.split(' ').length <= 4)).toBe(true);
+    expect(q.some((x) => x.text.includes('html pdf'))).toBe(true);
+  });
 });
