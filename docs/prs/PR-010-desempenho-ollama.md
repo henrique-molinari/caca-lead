@@ -78,10 +78,14 @@ Correções (teste que falhava antes, commit separado):
 (pendente: parecer v2)
 
 ## 10. Status
-Em revisão após correções da v1 (sem merge).
+Mergeado em development.
 
 ### Medição final com o código corrigido (D1/D2) — executada pelo orquestrador
 - Comando: `npm run smoke -- https://weasyprint.org/` com `LLM_PROVIDER=ollama`, `LIMIT_MAX_MINUTES=12`, qwen2.5:7b-instruct local, sem `GITHUB_API_TOKEN`.
 - Resultado: `incomplete`, **8 leads** (4 GitHub, 4 Hacker News) em 720 s; 537 candidatos, 75 verificados, 2 rodadas, 26 chamadas ao modelo, 33.351 tokens; descartes: sem_sinal 472, robô 29, fonte_inacessivel 25, menor_ou_sensivel 1; contatos 0/8; localização 4/8; avisos: web desativada (Ollama), Stack Exchange com limite de cota.
 - Leitura honesta: a medição anterior (51 leads em 20 min) foi feita ANTES da correção D1, que inflava a nota. Com o critério correto, o total cai; o tempo limite de 12 min foi o fator limitante (o padrão do modo Ollama é 60 min). Não foi medida uma execução de 60 min; NÃO VERIFICADO se 20 leads são atingidos nesse tempo.
 - Suíte completa: 3 execuções seguidas, 30 arquivos / 681 testes passando; build, lint, semgrep (rc 0), gitleaks e `npm audit` limpos; osv-scanner: apenas MM-SUP-05-2 (cross-spawn, dev, conhecido).
+
+### Parecer v2 e fechamento
+v1 REPROVADO (D1 MÉDIA, D2 BAIXA) e v2 REPROVADO só por documentação (README ainda citava os 51 leads anteriores à correção D1): README corrigido pelo orquestrador (51 marcado como obsoleto; medição corrigida 8 leads/12 min; NÃO VERIFICADO para 60 min). D1, D2 e D3 confirmados pelo revisor no código e nos testes. Risco BAIXA aceito e registrado: um item hostil no lote pode empurrar a nota dos vizinhos, mas cada vizinho precisa de frase própria com indício e de verificação na fonte; sugestão opcional (futura): tirar "?" sozinho de REQUEST para a nota 3.
+Status: Mergeado em development.
