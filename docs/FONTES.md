@@ -30,6 +30,12 @@ Consulta feita em 2026-11-29 (fase 2A). Só APIs oficiais e páginas públicas v
 - `blocked_domains`: linkedin.com, instagram.com, facebook.com, x.com, twitter.com, reddit.com, tiktok.com. Resultados são apenas candidatos: a URL precisa estar entre os resultados reais da busca e a página é obtida de novo pelo safe-fetch (robots) para verificar autor (marcação de autoria) e trecho.
 - Organização pode desabilitar a ferramenta no Console: nesse caso a API devolve 400, tratado como indisponível.
 
+## Consultas curtas e cotas (HN, Stack Exchange, GitHub) — verificado com as APIs reais em 2026-12-01
+- **Todas as palavras são exigidas (AND).** Medido nas APIs oficiais: a frase "preciso de uma ferramenta para converter HTML em PDF com Python" devolveu 0 resultados no Hacker News (Algolia) e no Stack Exchange, enquanto "html pdf" devolveu 30 em cada. Por isso os conectores reduzem toda consulta às **4 últimas palavras-chave** (sem artigos, preposições e verbos auxiliares PT/EN; o assunto costuma vir no fim da frase), e, se vier vazio, repetem com as **2 últimas**. A reserva e o modelo já geram consultas de 2 a 4 palavras. Uma consulta (já reduzida) não é repetida no mesmo conector e na mesma janela de tempo.
+- **gzip e demais respostas**: as três APIs responderam normalmente pelo cliente anti-SSRF (sem erro de codificação).
+- **Cota do GitHub sem token**: 60 requisições por hora na API principal (cada candidato verificado e cada perfil de lead gastam uma) e 10 buscas por minuto. Medido: uma única busca esgotou a cota (`/rate_limit` mostrou `core 0/60`) e `fonte_github_rate_limited` apareceu. Com `GITHUB_API_TOKEN` (token gratuito, sem escopos; ver README) o limite sobe e as discussões também são consultadas. Sem token, no modo Ollama o app também **não busca a fonte** de candidatos cujo trecho inicial não tem nenhum indício de pedido ou dor (poupa cota; só elimina, nunca promove).
+- **Stack Exchange sem chave**: a cota diária é pequena (a documentação indica 300 por IP; NÃO reverificado). `STACKEXCHANGE_KEY` aumenta.
+
 ## Modo gratuito (Ollama): a fonte web fica desativada
 Com `LLM_PROVIDER=ollama` a fonte `web` não é criada (a busca na web é uma ferramenta do provedor pago e o modelo local não a tem). A busca emite um aviso informativo único (`web_desativada_ollama`) e segue com GitHub, Hacker News e Stack Exchange, cujos conectores e verificações em código (autor e trecho na fonte, robô, dono do produto, supressão, janela de tempo) não mudam. `webSearches` fica em 0 no progresso.
 
