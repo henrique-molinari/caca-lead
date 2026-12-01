@@ -505,6 +505,11 @@ export class SearchOrchestrator {
         a.discard('suprimido');
         continue;
       }
+      // modo Ollama: sem indício de pedido/dor nem no trecho inicial, nem busca a fonte (poupa cota de API e tempo)
+      if (a.prefilter && !hasNeedCue(c.evidenceQuote)) {
+        a.discard('sem_sinal');
+        continue;
+      }
       const r = await a.raced(verifyCandidate(c, { connectors, ctx: a.ctx() }).catch(() => ({ ok: false as const, reason: 'fonte_inacessivel' as const })));
       if (r === null) return;
       if (!r.ok) {

@@ -298,6 +298,8 @@ describe('orquestrador: filtro barato antes do modelo (prefilter)', () => {
     expect(r.stats.discards['sem_sinal']).toBe(3);
     expect(assessed).toHaveLength(3);
     expect(assessed.every((t) => /Preciso/.test(t))).toBe(true);
+    // os sem indício nem chegam a ter a fonte buscada (poupa cota de API): só os 3 com indício foram verificados
+    expect(r.stats.verified).toBe(3);
   });
 
   it('sem a opção (modo Anthropic) nada muda: todos chegam ao modelo', async () => {
