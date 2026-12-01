@@ -135,7 +135,8 @@ export function createOllamaHttp(opts: OllamaHttpOptions): OllamaHttp {
             res.on('data', (c: Buffer) => {
               size += c.length;
               if (size > maxResponse) {
-                req.destroy(new OllamaHttpError('resposta_grande'));
+                finish(() => reject(new OllamaHttpError('resposta_grande')));
+                req.destroy();
                 return;
               }
               chunks.push(c);
