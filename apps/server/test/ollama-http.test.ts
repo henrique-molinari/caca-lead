@@ -22,7 +22,9 @@ const code = async (p: Promise<unknown>): Promise<string> => {
 describe('parseOllamaHost', () => {
   it('aceita só loopback http puro', () => {
     expect(parseOllamaHost('http://127.0.0.1:11434')?.origin).toBe('http://127.0.0.1:11434');
-    expect(parseOllamaHost('http://localhost:11434/')?.hostname).toBe('localhost');
+    // localhost vira IP literal: nunca há resolução de nome na hora de conectar
+    expect(parseOllamaHost('http://localhost:11434/')).toMatchObject({ hostname: '127.0.0.1', origin: 'http://127.0.0.1:11434' });
+    expect(parseOllamaHost('http://LOCALHOST:8080')?.hostname).toBe('127.0.0.1');
     expect(parseOllamaHost('http://[::1]:11434')?.hostname).toBe('::1');
     expect(parseOllamaHost('http://127.1:5')?.origin).toBe('http://127.0.0.1:5');
   });
@@ -93,6 +95,13 @@ describe('createOllamaHttp', () => {
       endless.closeAllConnections();
       await new Promise((r) => endless.close(r));
     }
+  });
+
+  it('com localhost, conecta no IP literal 127.0.0.1 (sem resolver nome)', async () => {
+    fake = await startFakeOllama(() => ({ content: 'ok' }));
+    const http = createOllamaHttp({ host: `http://localhost:${fake.port}` });
+    expect(http.origin).toBe(`http://127.0.0.1:${fake.port}`);
+    expect((await http.post('/api/chat', {})).status).toBe(200);
   });
 
   it('estoura o tempo total', async () => {

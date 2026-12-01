@@ -56,12 +56,14 @@ Cobertura dos testes pedidos (Ollama falso em http local sintético): perfil, co
 ## 8. Riscos e NÃO VERIFICADO
 - NÃO VERIFICADO com Ollama e modelo reais: aceitação do JSON Schema em `format` (há retorno automático para `format:"json"` se o Ollama responder 400), qualidade de `qwen2.5:7b-instruct`, tempos e número de leads. Passos: seção 4 e `npm run smoke`.
 - Modelos de 7B julgam pior: espera-se menos leads e mais buscas "incompletas"; a verificação em código não foi afrouxada.
-- `localhost` em `OLLAMA_HOST` depende da resolução do sistema; o socket é conferido como loopback após conectar.
+- `localhost` em `OLLAMA_HOST` é convertido em `127.0.0.1` na configuração: o cliente sempre conecta em IP literal loopback (sem resolução de nome); o socket continua sendo conferido após conectar.
 - Passo manual do dono: acrescentar `LLM_PROVIDER`, `OLLAMA_HOST` e `LLM_MODEL` ao `.env.example` (README, seção "Modo gratuito (Ollama)").
 - Com o limite padrão de tempo de 60 minutos no modo ollama, buscas longas ocupam o computador; ajuste `LIMIT_MAX_MINUTES`.
 
 ## 9. Parecer do revisor
-(pendente)
+APROVADO com 2 ressalvas BAIXA (revisor). Correções aplicadas nesta branch, com teste:
+- O1 (BAIXA, `ollama-http.ts`): em resposta 3xx o cliente só chamava `res.resume()`, deixando o socket lendo um corpo possivelmente infinito. Agora rejeita e faz `res.destroy()` e `req.destroy()`; teste com servidor que envia corpo sem fim e confirma o fechamento do socket.
+- O2 (BAIXA, `ollama-http.ts`): o endereço remoto só era conferido depois de conectar. Agora `localhost` é normalizado para `127.0.0.1` em `parseOllamaHost`, então só se conecta em IP literal loopback e não há resolução de nome antes de enviar o corpo; a conferência do socket permanece como defesa extra. Testes em `ollama-http.test.ts` e `config.test.ts`.
 
 ## 10. Status
-Em revisão (sem merge).
+Aprovado com ressalvas corrigidas; aguardando autorização de merge.

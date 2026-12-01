@@ -4,7 +4,7 @@
  *
  * Garantias:
  * - o destino é exatamente o host:porta de OLLAMA_HOST, e esse host precisa ser loopback
- *   (127.0.0.0/8, localhost ou ::1), http, sem credenciais, caminho, consulta ou fragmento;
+ *   (127.0.0.0/8, localhost ou ::1); `localhost` é convertido em 127.0.0.1 (conecta sempre em IP literal), http, sem credenciais, caminho, consulta ou fragmento;
  * - só o caminho `/api/chat`, método POST (lista fixa); o chamador não informa URL;
  * - depois de conectar, o endereço remoto do socket é conferido: se não for loopback, a conexão cai
  *   (cobre `localhost` apontando para outro lugar);
@@ -69,6 +69,8 @@ export function parseOllamaHost(raw: string): OllamaTarget | null {
   if (!loopback) return null;
   const port = u.port === '' ? 80 : Number(u.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  // `localhost` vira IP literal: o nome nunca é resolvido na hora de conectar (sem DNS, sem rebinding)
+  if (host === 'localhost') return { origin: `http://127.0.0.1:${port}`, hostname: '127.0.0.1', port };
   return { origin: u.origin, hostname: host.startsWith('[') ? host.slice(1, -1) : host, port };
 }
 

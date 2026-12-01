@@ -136,7 +136,7 @@ describe('provedor de LLM (Ollama)', () => {
     for (const h of ['http://127.0.0.1:11434', 'http://localhost:11434/', 'http://[::1]:11434', 'http://127.0.0.2:9999']) {
       expect(() => loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: h })).not.toThrow();
     }
-    expect(loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: 'http://localhost:11434/' }).ollamaHost).toBe('http://localhost:11434');
+    expect(loadConfig({ ...base, LLM_PROVIDER: 'ollama', OLLAMA_HOST: 'http://localhost:11434/' }).ollamaHost).toBe('http://127.0.0.1:11434');
   });
 
   it('recusa OLLAMA_HOST que não seja loopback, sem vazar o valor', () => {
