@@ -30,3 +30,4 @@
 9. vitest no Git Bash exige `cd` com letra de drive maiúscula; usar PowerShell.
 10. Passo manual do dono (MM-AUTHN-02-1): atualizar o comentário do `.env.example` para dizer que `APP_PASSWORD` exige no mínimo 15 caracteres (o agente não edita esse arquivo). Incluir no README.
 11. Decisões pendentes do dono: MM-IA-08-1 (autoria em páginas web: opções a, b, c no SECURITY-REPORT.md e em docs/FONTES.md), MM-CRY-01-1 (disco cifrado) e MM-WEB-08-1 (HTTP em loopback).
+- [ ] PR-009 modo gratuito com Ollama (`feat/provedor-ollama`, parecer pendente)
