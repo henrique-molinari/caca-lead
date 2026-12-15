@@ -1,0 +1,31 @@
+# pre-commit install   (adaptado do kit MM-DEV: gitleaks e semgrep usam o binário instalado no sistema,
+# pois o hook oficial do gitleaks exige compilar Go. Versões: gitleaks 8.30.1, semgrep 1.187.0.)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-yaml
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (segredos)
+        entry: gitleaks git --pre-commit --staged --redact --verbose
+        language: system
+        pass_filenames: false
+      - id: semgrep
+        name: semgrep (seguranca)
+        entry: semgrep scan --config p/default --config .semgrep/ --error --metrics=off
+        language: system
+        pass_filenames: false
+      - id: arquivos-proibidos
+        name: arquivos que nunca podem ser versionados
+        entry: "Arquivo proibido (segredo ou configuracao local)"
+        language: fail
+        files: >-
+          (?x)(^|/)(\.claude/settings\.local\.json
+          |\.env(\.(?!example$)[^/]*)?
+          |[^/]*\.(pem|key|p12|pfx|jks|keystore)
+          |id_(rsa|ed25519|ecdsa))$

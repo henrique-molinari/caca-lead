@@ -1,0 +1,4 @@
+zizmor 1.33.1
+ INFO zizmor: 🌈 zizmor v1.33.1
+ INFO audit: zizmor: 🌈 completed .github\workflows\security.yml
+No findings to report. Good job! (1 suppressed)
